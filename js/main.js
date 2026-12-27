@@ -87,6 +87,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   var keypadEl = document.getElementById('keypad');
   var lockBtn = document.getElementById('lockBtn');
   var foldersEl = document.getElementById('folders');
+  var pinInput = document.getElementById('pinInput');
 
   var entry = '';
   var checking = false;
@@ -112,6 +113,49 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   function paintEntry() {
     entryEl.textContent = entry;
+    if (pinInput && pinInput.value !== entry) pinInput.value = entry;
+  }
+
+  // on a phone the hidden input is what brings up the number keyboard
+  function touchDevice() {
+    return window.matchMedia('(hover: none)').matches || 'ontouchstart' in window;
+  }
+
+  function focusPin() {
+    if (!touchDevice() || !pinInput) return;
+    if (lockEl.classList.contains('is-hidden')) return;
+    if (document.activeElement === pinInput) return;
+    try { pinInput.focus({ preventScroll: true }); } catch (e) { pinInput.focus(); }
+  }
+
+  if (pinInput) {
+    pinInput.addEventListener('input', function () {
+      var digits = pinInput.value.replace(/[^0-9]/g, '').slice(0, LENGTH);
+      if (pinInput.value !== digits) pinInput.value = digits;
+      if (digits === entry) return;
+      entry = digits;
+      paintEntry();
+      if (entry.length === LENGTH) check();
+    });
+
+    // the keyboard stays up while the code is still open
+    pinInput.addEventListener('blur', function () {
+      window.setTimeout(function () {
+        if (checking) return;
+        if (document.visibilityState !== 'visible') return;
+        if (lockEl.classList.contains('is-hidden')) return;
+        focusPin();
+      }, 80);
+    });
+
+    document.addEventListener('pointerdown', focusPin, true);
+    document.addEventListener('touchstart', focusPin, { passive: true, capture: true });
+    window.addEventListener('load', function () {
+      window.setTimeout(focusPin, 250);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') focusPin();
+    });
   }
 
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -138,6 +182,10 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   function unlock() {
     try { sessionStorage.setItem(STORE_KEY, '1'); } catch (e) {}
     lastUnlock = Date.now();
+    if (pinInput) {
+      pinInput.value = '';
+      pinInput.blur();
+    }
 
     swapToApp();
 
@@ -161,6 +209,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     setOpenFolder('');
     lockEl.classList.remove('is-hidden');
     appEl.hidden = true;
+    focusPin();
   }
 
   function press(k) {
@@ -320,6 +369,53 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     });
 
     body.appendChild(list);
+
+    var addWrap = el('div', 'folder__add');
+
+    var addBtn = el('button', 'addbtn');
+    addBtn.type = 'button';
+    addBtn.setAttribute('aria-label', 'Add a task');
+    addBtn.setAttribute('aria-expanded', 'false');
+    var plusGlyph = el('span');
+    plusGlyph.setAttribute('aria-hidden', 'true');
+    plusGlyph.textContent = '+';
+    addBtn.appendChild(plusGlyph);
+
+    var form = el('form', 'addform');
+    form.hidden = true;
+
+    var nameField = el('input', 'addform__input');
+    nameField.type = 'text';
+    nameField.name = 'name';
+    nameField.placeholder = 'Task name';
+    nameField.setAttribute('aria-label', 'Task name');
+
+    var noteField = el('textarea', 'addform__note');
+    noteField.name = 'note';
+    noteField.rows = 2;
+    noteField.placeholder = 'Notes (optional)';
+    noteField.setAttribute('aria-label', 'Notes');
+
+    var actions = el('div', 'addform__actions');
+
+    var saveBtn = el('button', 'addform__save');
+    saveBtn.type = 'submit';
+    saveBtn.textContent = 'Add';
+
+    var cancelBtn = el('button', 'addform__cancel');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+    form.appendChild(nameField);
+    form.appendChild(noteField);
+    form.appendChild(actions);
+
+    addWrap.appendChild(addBtn);
+    addWrap.appendChild(form);
+    body.appendChild(addWrap);
+
     sec.appendChild(head);
     sec.appendChild(body);
     return sec;
@@ -535,7 +631,57 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     });
   }
 
+  function showForm(btn, show) {
+    var wrap = btn.closest('.folder__add');
+    var form = wrap.querySelector('.addform');
+    form.hidden = !show;
+    btn.hidden = show;
+    if (show) {
+      var field = form.querySelector('.addform__input');
+      if (field) field.focus();
+    }
+  }
+
+  foldersEl.addEventListener('submit', function (e) {
+    var form = e.target.closest('.addform');
+    if (!form) return;
+    e.preventDefault();
+    var group = groupFor(form);
+    if (!group) return;
+
+    var nameField = form.querySelector('.addform__input');
+    var noteField = form.querySelector('.addform__note');
+    var name = (nameField.value || '').trim();
+    if (!name) {
+      nameField.focus();
+      return;
+    }
+
+    var item = { name: name };
+    var note = (noteField.value || '').trim();
+    if (note) item.note = note;
+
+    group.items.push(item);
+    saveState();
+    render();
+
+    var body = foldersEl.querySelector('.folder[data-key="' + group.key + '"] .folder__body');
+    if (body) body.scrollTop = body.scrollHeight;
+  });
+
   foldersEl.addEventListener('click', function (e) {
+    var addBtn = e.target.closest('.addbtn');
+    if (addBtn) {
+      showForm(addBtn, true);
+      return;
+    }
+    var cancel = e.target.closest('.addform__cancel');
+    if (cancel) {
+      var wrap = cancel.closest('.folder__add');
+      wrap.querySelector('.addbtn').hidden = false;
+      wrap.querySelector('.addform').hidden = true;
+      return;
+    }
     var head = e.target.closest('.folder__head');
     if (head) {
       setOpenFolder(head.closest('.folder').dataset.key);
