@@ -105,7 +105,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'key';
-    b.textContent = k.key === 'DEL' ? 'Delete' : (k.key === 'C' ? 'Clear' : k.key);
+    b.textContent = k.key === 'DEL' ? 'DEL' : k.key;
     b.dataset.key = k.key;
     b.setAttribute('aria-label', k.aria || k.key);
     keypadEl.appendChild(b);
@@ -116,13 +116,10 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     if (pinInput && pinInput.value !== entry) pinInput.value = entry;
   }
 
-  // on a phone the hidden input is what brings up the number keyboard
-  function touchDevice() {
-    return window.matchMedia('(hover: none)').matches || 'ontouchstart' in window;
-  }
-
+  // the code field covers the lock screen: a tap anywhere focuses it and the
+  // phone keyboard comes up; the visible pad underneath works with a thumb
   function focusPin() {
-    if (!touchDevice() || !pinInput) return;
+    if (!pinInput) return;
     if (lockEl.classList.contains('is-hidden')) return;
     if (document.activeElement === pinInput) return;
     try { pinInput.focus({ preventScroll: true }); } catch (e) { pinInput.focus(); }
@@ -138,6 +135,10 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
       if (entry.length === LENGTH) check();
     });
 
+    pinInput.addEventListener('pointerdown', focusPin);
+    lockEl.addEventListener('pointerdown', focusPin);
+    lockEl.addEventListener('touchstart', focusPin, { passive: true });
+
     // the keyboard stays up while the code is still open
     pinInput.addEventListener('blur', function () {
       window.setTimeout(function () {
@@ -145,13 +146,11 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
         if (document.visibilityState !== 'visible') return;
         if (lockEl.classList.contains('is-hidden')) return;
         focusPin();
-      }, 80);
+      }, 90);
     });
 
-    document.addEventListener('pointerdown', focusPin, true);
-    document.addEventListener('touchstart', focusPin, { passive: true, capture: true });
     window.addEventListener('load', function () {
-      window.setTimeout(focusPin, 250);
+      window.setTimeout(focusPin, 300);
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') focusPin();
