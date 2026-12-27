@@ -90,6 +90,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   var entry = '';
   var checking = false;
+  var lastUnlock = 0;
 
   // invisible tap grid: 1-9, then clear / 0 / delete
   var KEYS = [
@@ -136,6 +137,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   function unlock() {
     try { sessionStorage.setItem(STORE_KEY, '1'); } catch (e) {}
+    lastUnlock = Date.now();
 
     swapToApp();
 
@@ -218,6 +220,11 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   });
 
   lockBtn.addEventListener('click', relock);
+  // the corner has no label: it locks on hover, and on tap for touch screens
+  lockBtn.addEventListener('mouseenter', function () {
+    if (Date.now() - lastUnlock < 800) return;
+    relock();
+  });
 
   /* ---------- cards ---------- */
 
