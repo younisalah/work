@@ -1,81 +1,74 @@
-/* work - one code to get in.
-   PIN_HASH is the SHA-256 of the 4-digit code. Default code: 1101.
-   To change it: open this page, open the browser console, run
-     await workHashPin('1234')
-   and paste the hex it prints into PIN_HASH below. */
-const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2db';
+/* work - one code to get in, and that code is also the key.
+   data/items.json holds nothing readable: it is AES-GCM ciphertext whose key
+   comes from the code through PBKDF2-SHA256. The code either decrypts the
+   file or the page stays locked, so the list never travels in the clear. */
+
 
 (function () {
   'use strict';
 
-  var STORE_KEY = 'work:unlocked';
   var LENGTH = 4;
 
-  /* ---------- sha-256 ---------- */
+  /* ---------- crypto ---------- */
 
-  function toHex(buffer) {
-    var bytes = new Uint8Array(buffer);
-    var out = '';
-    for (var i = 0; i < bytes.length; i++) {
-      out += bytes[i].toString(16).padStart(2, '0');
-    }
+  function b64ToBytes(b64) {
+    var bin = atob(String(b64));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
 
-  function sha256(text) {
-    var data = new TextEncoder().encode(text);
-    return crypto.subtle.digest('SHA-256', data).then(toHex);
+  function bytesToB64(bytes) {
+    var view = new Uint8Array(bytes);
+    var bin = '';
+    for (var i = 0; i < view.length; i++) bin += String.fromCharCode(view[i]);
+    return btoa(bin);
   }
 
-  // handy when you want a new hash without leaving the page
-  window.workHashPin = function (pin) {
-    return sha256(String(pin));
-  };
+  // the code never leaves the page: it only ever becomes a key
+  function deriveKey(code, saltB64, iterations) {
+    return crypto.subtle
+      .importKey('raw', new TextEncoder().encode(String(code)), 'PBKDF2', false, ['deriveKey'])
+      .then(function (base) {
+        return crypto.subtle.deriveKey(
+          {
+            name: 'PBKDF2',
+            salt: b64ToBytes(saltB64),
+            iterations: iterations || 250000,
+            hash: 'SHA-256'
+          },
+          base,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      });
+  }
+
+  function decryptJSON(key, ivB64, ctB64) {
+    return crypto.subtle
+      .decrypt({ name: 'AES-GCM', iv: b64ToBytes(ivB64) }, key, b64ToBytes(ctB64))
+      .then(function (buf) {
+        return JSON.parse(new TextDecoder().decode(buf));
+      });
+  }
+
+  function encryptJSON(key, value) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var data = new TextEncoder().encode(JSON.stringify(value));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, data).then(function (buf) {
+      return { iv: bytesToB64(iv), ciphertext: bytesToB64(buf) };
+    });
+  }
 
   /* ---------- data ---------- */
 
+  /* the sections are structure only - the task titles live in the encrypted
+     file, so nothing readable about them is left in this script */
   var GROUPS = [
-    {
-      key: 'done',
-      name: 'Done',
-      shade: '#424242',
-      items: [
-        { name: 'NSA post 8' },
-        { name: 'WORK folder link registered' },
-        { name: 'Controlling deck round 3' },
-        { name: 'Portfolio site fixes', note: 'Grid, taxonomy, mobile scroll.' }
-      ]
-    },
-    {
-      key: 'progress',
-      name: 'In Progress',
-      shade: '#616161',
-      items: [
-        {
-          name: 'Portfolio website',
-          note: 'Live build.',
-          href: 'https://younisalah.github.io/bild-preview/'
-        },
-        { name: 'MABT5LASH crumpled 3D paper', note: 'Crumpled paper study in 3D.' }
-      ]
-    },
-    {
-      key: 'planned',
-      name: 'Notes & Planned',
-      shade: '#757575',
-      items: [
-        { name: 'Controlling deck review' },
-        { name: 'Accounting file' },
-        { name: 'Science & Technology file' },
-        { name: 'NSA post 9' },
-        { name: 'NSA January designs', note: '13 frames.' },
-        { name: 'Dar Al-Tibb edits 3 to 10' },
-        { name: 'vamset re-render' },
-        { name: 'Glass shards effect', note: 'On Youssef\u2019s video.' },
-        { name: 'Math catch-up' },
-        { name: 'First music track' }
-      ]
-    }
+    { key: 'done', name: 'Done', shade: '#424242', items: [] },
+    { key: 'progress', name: 'In Progress', shade: '#616161', items: [] },
+    { key: 'planned', name: 'Notes & Planned', shade: '#757575', items: [] }
   ];
 
   /* ---------- lock ---------- */
@@ -160,7 +153,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   }
 
   function unlock() {
-    try { sessionStorage.setItem(STORE_KEY, '1'); } catch (e) {}
     lastUnlock = Date.now();
     if (pinInput) {
       pinInput.value = '';
@@ -181,40 +173,57 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   }
 
   function relock() {
-    try { sessionStorage.removeItem(STORE_KEY); } catch (e) {}
+    // drop the key and the decrypted list, then paint empty cards so nothing
+    // stays behind in the page
+    dataKey = null;
+    repoItems = [];
+    state = { overrides: {}, own: [], deleted: [] };
     entry = '';
     checking = false;
     msgEl.textContent = '';
     paintEntry();
     setOpenFolder('');
+    merge();
+    render();
     lockEl.classList.remove('is-hidden');
     appEl.hidden = true;
     focusPin();
   }
 
+  // the code is the key: a wrong one cannot decrypt the file, so there is
+  // nothing to show and nothing to remember
   function check() {
     checking = true;
-    sha256(entry).then(function (hash) {
-      if (hash === PIN_HASH) {
-        unlock();
-        return;
-      }
-      lockEl.classList.add('is-wrong');
-      msgEl.textContent = 'Wrong code';
-      window.setTimeout(function () {
-        lockEl.classList.remove('is-wrong');
-        entry = '';
-        paintEntry();
+    var code = entry;
+    fetchEnvelope()
+      .then(function (env) {
+        if (!env) throw new Error('no data');
+        return deriveKey(code, env.salt, env.iterations).then(function (key) {
+          return decryptJSON(key, env.iv, env.ciphertext).then(function (payload) {
+            dataKey = key;
+            repoItems = payload && Array.isArray(payload.items) ? payload.items : [];
+            return readState().then(function () {
+              merge();
+              render();
+              checking = false;
+              unlock();
+            });
+          });
+        });
+      })
+      .catch(function () {
+        dataKey = null;
+        repoItems = [];
         checking = false;
-      }, 480);
-    }).catch(function () {
-      msgEl.textContent = 'Code check unavailable';
-      entry = '';
-      paintEntry();
-      checking = false;
-    });
+        lockEl.classList.add('is-wrong');
+        msgEl.textContent = 'Wrong code';
+        window.setTimeout(function () {
+          lockEl.classList.remove('is-wrong');
+          entry = '';
+          paintEntry();
+        }, 480);
+      });
   }
-
 
   lockBtn.addEventListener('click', relock);
   // the corner has no label: it locks on hover, and on tap for touch screens
@@ -371,40 +380,34 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   /* ---------- task state ---------- */
 
-  /* tasks live in two layers:
-     - data/items.json in the repo (edited by hand, read on every load)
-     - this browser (localStorage): tasks added here, plus pin/tag/delete
-       overrides for the repo ones, keyed by the id in the file */
-  var STATE_KEY = 'work:tasks';
+  /* tasks live in two layers, both encrypted:
+     - data/items.json in the repo: AES-GCM ciphertext, the shared list
+     - this browser (localStorage, also AES-GCM): tasks added here, plus the
+       pin/tag/delete overrides for the repo ones, keyed by the id in the file
+     the key is derived from the code and lives in memory only */
+  var STATE_KEY = 'vault:state';
+  var OLD_STATE_KEY = 'work:tasks';
   var DATA_URL = 'data/items.json';
   var SECTION_KEYS = { done: 'done', progress: 'progress', notes: 'planned', planned: 'planned' };
 
   var state = { overrides: {}, own: [], deleted: [] };
+  var repoItems = [];
+  var envelope = null; // ciphertext of the repo file, fetched before the code is known
+  var dataKey = null; // CryptoKey for this unlocked session, never stored
 
-  // what the page shows if data/items.json cannot be read (offline, file://)
-  var FALLBACK = [];
-  GROUPS.forEach(function (group) {
-    group.items.forEach(function (it, i) {
-      FALLBACK.push({
-        id: group.key + '-' + (i + 1),
-        section: group.key,
-        title: it.name,
-        note: it.note || '',
-        href: it.href || '',
-        pinned: !!it.pinned,
-        tag: !!it.tagged
-      });
-    });
-  });
+  function fetchEnvelope() {
+    if (envelope) return Promise.resolve(envelope);
+    var url = DATA_URL + '?t=' + Date.now();
+    return fetch(url, { cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.ciphertext && data.salt && data.iv) envelope = data;
+        return envelope;
+      })
+      .catch(function () { return envelope; });
+  }
 
-  var repoItems = FALLBACK.slice();
-
-  function readState() {
-    var raw = null;
-    try { raw = localStorage.getItem(STATE_KEY); } catch (e) {}
-    if (!raw) return;
-    var saved;
-    try { saved = JSON.parse(raw); } catch (e) { return; }
+  function applyState(saved) {
     if (!saved || typeof saved !== 'object') return;
     if (saved.overrides && typeof saved.overrides === 'object') state.overrides = saved.overrides;
     if (Array.isArray(saved.own)) {
@@ -413,22 +416,44 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     if (Array.isArray(saved.deleted)) state.deleted = saved.deleted;
   }
 
+  // an older build kept the browser layer in plain text; fold it in and re-encrypt
+  function migrateOldState() {
+    var raw = null;
+    try { raw = localStorage.getItem(OLD_STATE_KEY); } catch (e) {}
+    if (!raw) return;
+    var saved;
+    try { saved = JSON.parse(raw); } catch (e) { return; }
+    applyState(saved);
+    try { localStorage.removeItem(OLD_STATE_KEY); } catch (e) {}
+    saveState();
+  }
+
+  function readState() {
+    var raw = null;
+    try { raw = localStorage.getItem(STATE_KEY); } catch (e) {}
+    if (!raw) {
+      migrateOldState();
+      return Promise.resolve();
+    }
+    var saved;
+    try { saved = JSON.parse(raw); } catch (e) { return Promise.resolve(); }
+    if (!saved || !saved.ciphertext) return Promise.resolve();
+    return decryptJSON(dataKey, saved.iv, saved.ciphertext)
+      .then(applyState)
+      .catch(function () {});
+  }
+
   function saveState() {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (!dataKey) return;
+    encryptJSON(dataKey, state)
+      .then(function (box) {
+        try { localStorage.setItem(STATE_KEY, JSON.stringify(box)); } catch (e) {}
+      })
+      .catch(function () {});
   }
 
   function newId() {
     return 'u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-  }
-
-  function loadRepo() {
-    var url = DATA_URL + '?t=' + Date.now();
-    return fetch(url, { cache: 'no-store' })
-      .then(function (res) { return res.ok ? res.json() : null; })
-      .then(function (data) {
-        if (data && Array.isArray(data.items)) repoItems = data.items;
-      })
-      .catch(function () {});
   }
 
   function merge() {
@@ -660,13 +685,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   window.addEventListener('resize', closeMenu);
   window.addEventListener('scroll', closeMenu, true);
 
-  readState();
-  merge();
-  render();
-  loadRepo().then(function () {
-    merge();
-    render();
-  });
 
   function setOpenFolder(key) {
     var current = foldersEl.dataset.open || '';
@@ -754,14 +772,11 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   /* ---------- boot ---------- */
 
-  var remembered = false;
-  try { remembered = sessionStorage.getItem(STORE_KEY) === '1'; } catch (e) {}
-
-  if (remembered) {
-    lockEl.classList.add('is-hidden');
-    appEl.hidden = false;
-  }
-
+  // the ciphertext can be prefetched (it says nothing without the code), but
+  // the app always starts locked: the code is the only way in
+  merge();
+  render();
+  fetchEnvelope();
   paintEntry();
 })();
 
