@@ -1,5 +1,5 @@
 /* work - offline shell */
-var CACHE = "work-v3";
+var CACHE = "work-v4";
 var CORE = [
   "./",
   "./index.html",
@@ -91,6 +91,12 @@ self.addEventListener("fetch", function (e) {
     e.respondWith(networkFirst(req, "./index.html").catch(function () {
       return caches.match("./index.html", { ignoreSearch: true });
     }));
+    return;
+  }
+
+  /* css and js go to the network first so a deploy lands on the next reload */
+  if (/\.(css|js)$/.test(url.pathname)) {
+    e.respondWith(networkFirst(req));
     return;
   }
 
