@@ -1,180 +1,331 @@
-/* Work — palette and plan
-   PIN gate and card accordions. No frameworks, ES6+ only. */
-
-/* ---------------------------------------------------------------------------
-   THE PIN
-   The page is locked with a 4-digit PIN. Only its SHA-256 hash lives here, so
-   the PIN itself is never written in the code.
-
-   To change the PIN:
-     1. Open this page in a browser, press F12 (or right-click → Inspect) to
-        open the console.
-     2. Type:  await window.bildHashPin('1234')   ← your own 4 digits
-     3. Copy the long hex string it prints and paste it over PIN_HASH below.
-   --------------------------------------------------------------------------- */
+/* work - one code to get in.
+   PIN_HASH is the SHA-256 of the 4-digit code. Default code: 1101.
+   To change it: open this page, open the browser console, run
+     await workHashPin('1234')
+   and paste the hex it prints into PIN_HASH below. */
 const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2db';
 
-const PIN_SESSION_KEY = 'work-unlocked';
-const PIN_LENGTH = 4;
+(function () {
+  'use strict';
 
-/* SHA-256 of a PIN, as lowercase hex. */
-async function hashPin(pin) {
-    const bytes = new TextEncoder().encode(pin);
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest))
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join('');
-}
+  var STORE_KEY = 'work:unlocked';
+  var LENGTH = 4;
 
-/* Console helper, so a new hash can be made on the page itself. */
-window.bildHashPin = hashPin;
+  /* ---------- sha-256 ---------- */
 
-function isUnlocked() {
-    try {
-        return sessionStorage.getItem(PIN_SESSION_KEY) === '1';
-    } catch (error) {
-        return false;
+  function toHex(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) {
+      out += bytes[i].toString(16).padStart(2, '0');
     }
-}
+    return out;
+  }
 
-function rememberUnlock() {
-    try {
-        sessionStorage.setItem(PIN_SESSION_KEY, '1');
-    } catch (error) {
-        /* Private mode: the gate simply asks again next time. */
-    }
-}
+  function sha256(text) {
+    var data = new TextEncoder().encode(text);
+    return crypto.subtle.digest('SHA-256', data).then(toHex);
+  }
 
-function showWork() {
-    const gate = document.getElementById('pinGate');
-    const content = document.getElementById('workContent');
-    if (gate) {
-        gate.hidden = true;
-    }
-    if (content) {
-        content.hidden = false;
-    }
-}
+  // handy when you want a new hash without leaving the page
+  window.workHashPin = function (pin) {
+    return sha256(String(pin));
+  };
 
-/* On-screen keypad: digits fill four dots, and the fourth one checks the PIN. */
-function setupPin() {
-    const gate = document.getElementById('pinGate');
-    const card = document.getElementById('pinCard');
-    const pad = document.getElementById('pinPad');
-    const dots = Array.from(document.querySelectorAll('.pin__dot'));
-    const error = document.getElementById('pinError');
-    if (!gate || !pad || !dots.length || !error) {
+  /* ---------- data ---------- */
+
+  var GROUPS = [
+    {
+      key: 'done',
+      name: 'Done',
+      shade: '#212121',
+      items: [
+        { name: 'NSA post 8' },
+        { name: 'WORK folder link registered' },
+        { name: 'Controlling deck round 3' },
+        { name: 'Portfolio site fixes', note: 'Grid, taxonomy, mobile scroll.' }
+      ]
+    },
+    {
+      key: 'progress',
+      name: 'In Progress',
+      shade: '#424242',
+      items: [
+        {
+          name: 'Portfolio website',
+          note: 'Live build.',
+          href: 'https://younisalah.github.io/bild-preview/'
+        },
+        { name: 'MABT5LASH crumpled 3D paper', note: 'Crumpled paper study in 3D.' }
+      ]
+    },
+    {
+      key: 'planned',
+      name: 'Notes & Planned',
+      shade: '#757575',
+      items: [
+        { name: 'Controlling deck review' },
+        { name: 'Accounting file' },
+        { name: 'Science & Technology file' },
+        { name: 'NSA post 9' },
+        { name: 'NSA January designs', note: '13 frames.' },
+        { name: 'Dar Al-Tibb edits 3 to 10' },
+        { name: 'vamset re-render' },
+        { name: 'Glass shards effect', note: 'On Youssef\u2019s video.' },
+        { name: 'Math catch-up' },
+        { name: 'First music track' }
+      ]
+    }
+  ];
+
+  /* ---------- lock ---------- */
+
+  var lockEl = document.getElementById('lock');
+  var appEl = document.getElementById('app');
+  var entryEl = document.getElementById('entry');
+  var msgEl = document.getElementById('lockMsg');
+  var keypadEl = document.getElementById('keypad');
+  var lockBtn = document.getElementById('lockBtn');
+  var foldersEl = document.getElementById('folders');
+
+  var entry = '';
+  var checking = false;
+
+  // invisible tap grid: 1-9, then clear / 0 / delete
+  var KEYS = [
+    { key: '1' }, { key: '2' }, { key: '3' },
+    { key: '4' }, { key: '5' }, { key: '6' },
+    { key: '7' }, { key: '8' }, { key: '9' },
+    { key: 'C', aria: 'Clear' }, { key: '0' }, { key: 'DEL', aria: 'Delete' }
+  ];
+
+  KEYS.forEach(function (k) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'key';
+    b.textContent = k.key === 'DEL' ? 'Delete' : (k.key === 'C' ? 'Clear' : k.key);
+    b.dataset.key = k.key;
+    b.setAttribute('aria-label', k.aria || k.key);
+    keypadEl.appendChild(b);
+  });
+
+  function paintEntry() {
+    entryEl.textContent = entry;
+  }
+
+  function unlock() {
+    try { sessionStorage.setItem(STORE_KEY, '1'); } catch (e) {}
+    lockEl.classList.add('is-hidden');
+    appEl.hidden = false;
+  }
+
+  function relock() {
+    try { sessionStorage.removeItem(STORE_KEY); } catch (e) {}
+    entry = '';
+    checking = false;
+    msgEl.textContent = '';
+    paintEntry();
+    setOpenFolder('');
+    lockEl.classList.remove('is-hidden');
+    appEl.hidden = true;
+  }
+
+  function press(k) {
+    if (checking) return;
+    if (k === 'C') {
+      entry = '';
+      paintEntry();
+      return;
+    }
+    if (k === 'DEL') {
+      entry = entry.slice(0, -1);
+      paintEntry();
+      return;
+    }
+    if (entry.length >= LENGTH) return;
+    entry += k;
+    paintEntry();
+    if (entry.length === LENGTH) check();
+  }
+
+  function check() {
+    checking = true;
+    sha256(entry).then(function (hash) {
+      if (hash === PIN_HASH) {
+        unlock();
         return;
-    }
-
-    if (isUnlocked()) {
-        showWork();
-        return;
-    }
-
-    let entry = '';
-    let checking = false;
-
-    const paint = () => {
-        dots.forEach((dot, index) => {
-            dot.classList.toggle('is-filled', index < entry.length);
-        });
-    };
-
-    const reset = () => {
+      }
+      lockEl.classList.add('is-wrong');
+      msgEl.textContent = 'Wrong code';
+      window.setTimeout(function () {
+        lockEl.classList.remove('is-wrong');
         entry = '';
-        paint();
-    };
-
-    async function check() {
-        if (checking) {
-            return;
-        }
-        checking = true;
-
-        if (!window.crypto || !window.crypto.subtle) {
-            error.textContent = 'This page needs an https connection to unlock.';
-            error.hidden = false;
-            reset();
-            checking = false;
-            return;
-        }
-
-        const hash = await hashPin(entry);
-
-        if (hash === PIN_HASH) {
-            rememberUnlock();
-            error.hidden = true;
-            reset();
-            showWork();
-            window.scrollTo(0, 0);
-        } else {
-            error.textContent = 'Wrong PIN.';
-            error.hidden = false;
-            if (card) {
-                card.classList.remove('is-wrong');
-                void card.offsetWidth;
-                card.classList.add('is-wrong');
-            }
-            reset();
-        }
-
+        paintEntry();
         checking = false;
+      }, 480);
+    }).catch(function () {
+      msgEl.textContent = 'Code check unavailable';
+      entry = '';
+      paintEntry();
+      checking = false;
+    });
+  }
+
+  keypadEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('.key');
+    if (btn) press(btn.dataset.key);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (lockEl.classList.contains('is-hidden')) {
+      if (e.key === 'Escape') setOpenFolder('');
+      return;
     }
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('DEL');
+    else if (e.key === 'Escape' || e.key === 'Delete') press('C');
+  });
 
-    const press = (digit) => {
-        if (checking || entry.length >= PIN_LENGTH) {
-            return;
-        }
-        entry += digit;
-        error.hidden = true;
-        paint();
-        if (entry.length === PIN_LENGTH) {
-            window.setTimeout(check, 130);
-        }
-    };
+  lockBtn.addEventListener('click', relock);
 
-    pad.addEventListener('click', (event) => {
-        const key = event.target.closest('.pin__key');
-        if (!key) {
-            return;
-        }
-        if (key.dataset.digit) {
-            press(key.dataset.digit);
-        } else if (key.dataset.action === 'delete') {
-            entry = entry.slice(0, -1);
-            paint();
-        } else if (key.dataset.action === 'clear') {
-            reset();
-            error.hidden = true;
-        }
+  /* ---------- cards ---------- */
+
+  function el(tag, cls) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  function buildFolder(group) {
+    var sec = el('section', 'folder');
+    sec.dataset.key = group.key;
+    sec.style.setProperty('--shade', group.shade);
+
+    var head = el('button', 'folder__head');
+    head.type = 'button';
+    head.setAttribute('aria-expanded', 'false');
+
+    var name = el('span', 'folder__name');
+    name.textContent = group.name;
+
+    var count = el('span', 'folder__count');
+    count.textContent = group.items.length;
+
+    head.appendChild(name);
+    head.appendChild(count);
+
+    var body = el('div', 'folder__body');
+    var list = el('ul', 'files');
+
+    group.items.forEach(function (item) {
+      var li = el('li');
+      var card = el('article', 'file');
+
+      var row = el('button', 'file__row');
+      row.type = 'button';
+      row.setAttribute('aria-expanded', 'false');
+
+      var icon = el('span', 'file__icon');
+      icon.setAttribute('aria-hidden', 'true');
+
+      var label = el('span', 'file__name');
+      label.textContent = item.name;
+
+      var plus = el('span', 'file__plus');
+      plus.setAttribute('aria-hidden', 'true');
+      plus.textContent = '+';
+
+      row.appendChild(icon);
+      row.appendChild(label);
+      row.appendChild(plus);
+
+      var wrap = el('div', 'file__body');
+      var clip = el('div');
+      var pad = el('div', 'file__pad');
+
+      if (item.note) {
+        var note = el('p', 'file__note');
+        note.textContent = item.note;
+        pad.appendChild(note);
+      }
+
+      var foot = el('div', 'file__foot');
+      var tag = el('span', 'file__tag');
+      tag.textContent = group.name;
+      foot.appendChild(tag);
+
+      if (item.href) {
+        var link = el('a', 'file__link');
+        link.href = item.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'open';
+        foot.appendChild(link);
+      }
+
+      pad.appendChild(foot);
+      clip.appendChild(pad);
+      wrap.appendChild(clip);
+
+      card.appendChild(row);
+      card.appendChild(wrap);
+      li.appendChild(card);
+      list.appendChild(li);
     });
 
-    /* A physical keyboard works too, for anyone on a desktop. */
-    document.addEventListener('keydown', (event) => {
-        if (!gate.hidden) {
-            if (/^[0-9]$/.test(event.key)) {
-                press(event.key);
-                event.preventDefault();
-            } else if (event.key === 'Backspace') {
-                entry = entry.slice(0, -1);
-                paint();
-                event.preventDefault();
-            }
-        }
-    });
-}
+    body.appendChild(list);
+    sec.appendChild(head);
+    sec.appendChild(body);
+    return sec;
+  }
 
-/* Cards open and close on click, and the same click on Enter or Space. */
-function setupCards() {
-    document.querySelectorAll('.card__toggle').forEach((toggle) => {
-        toggle.addEventListener('click', () => {
-            const card = toggle.closest('.card');
-            const isOpen = card.classList.toggle('is-open');
-            toggle.setAttribute('aria-expanded', String(isOpen));
+  GROUPS.forEach(function (group) {
+    foldersEl.appendChild(buildFolder(group));
+  });
+
+  function setOpenFolder(key) {
+    var current = foldersEl.dataset.open || '';
+    var next = current === key ? '' : key;
+
+    if (next) foldersEl.dataset.open = next;
+    else foldersEl.removeAttribute('data-open');
+
+    Array.prototype.forEach.call(foldersEl.children, function (sec) {
+      var open = sec.dataset.key === next;
+      sec.classList.toggle('is-open', open);
+      sec.querySelector('.folder__head').setAttribute('aria-expanded', String(open));
+      if (!open) {
+        Array.prototype.forEach.call(sec.querySelectorAll('.file.is-open'), function (f) {
+          f.classList.remove('is-open');
+          f.querySelector('.file__row').setAttribute('aria-expanded', 'false');
         });
+      }
     });
-}
+  }
 
-setupPin();
-setupCards();
+  foldersEl.addEventListener('click', function (e) {
+    var head = e.target.closest('.folder__head');
+    if (head) {
+      setOpenFolder(head.closest('.folder').dataset.key);
+      return;
+    }
+    var row = e.target.closest('.file__row');
+    if (row) {
+      var card = row.closest('.file');
+      var open = card.classList.toggle('is-open');
+      row.setAttribute('aria-expanded', String(open));
+    }
+  });
+
+  /* ---------- boot ---------- */
+
+  var remembered = false;
+  try { remembered = sessionStorage.getItem(STORE_KEY) === '1'; } catch (e) {}
+
+  if (remembered) {
+    lockEl.classList.add('is-hidden');
+    appEl.hidden = false;
+  }
+
+  paintEntry();
+})();
