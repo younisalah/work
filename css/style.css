@@ -12,7 +12,7 @@
   --g50:#FAFAFA;  --g100:#F5F5F5; --g200:#EEEEEE; --g300:#E0E0E0;
   --g400:#BDBDBD; --g500:#9E9E9E; --g600:#757575; --g700:#616161;
   --g800:#424242; --g900:#212121;
-  --bg:var(--g700);
+  --bg:var(--g900);
   --ink:var(--g50);
   --ease:cubic-bezier(.22,.75,.2,1);
 }
@@ -27,6 +27,7 @@ body{
   min-height:100dvh;
   background:var(--bg);
   color:var(--ink);
+  text-transform:uppercase;
   font-family:"Merriweather",Georgia,"Times New Roman",serif;
   font-size:16px;
   line-height:1.5;
@@ -54,11 +55,11 @@ button{font-family:inherit}
   display:grid;
   place-items:center;
   padding:24px;
-  font-size:clamp(46px,13vw,92px);
+  font-size:clamp(58px,17vw,118px);
   font-weight:400;
-  letter-spacing:.08em;
+  letter-spacing:.06em;
   line-height:1;
-  color:var(--g400);
+  color:var(--g200);
   pointer-events:none;
   user-select:none;
 }
@@ -151,21 +152,20 @@ button{font-family:inherit}
 .bar{
   display:flex;
   align-items:center;
-  justify-content:space-between;
-  padding:20px 24px 0;
+  justify-content:flex-end;
+  padding:14px 14px 0;
 }
-.bar__brand{font-size:12px;font-weight:700;letter-spacing:.18em;color:var(--g50)}
+/* no label on purpose: the corner is a quiet hit area that locks the page */
 .bar__lock{
+  width:48px;
+  height:48px;
+  padding:0;
   border:0;
   background:none;
-  padding:6px 2px;
-  font-size:11px;
-  letter-spacing:.1em;
-  color:var(--g400);
   cursor:pointer;
-  text-transform:lowercase;
+  -webkit-tap-highlight-color:transparent;
 }
-.bar__lock:hover{color:var(--g50)}
+.bar__lock:focus-visible{outline:1px solid rgba(255,255,255,.16);outline-offset:-6px}
 
 .stage{
   flex:1 1 auto;
@@ -204,7 +204,9 @@ button{font-family:inherit}
   overflow:hidden;
   transition:width .62s var(--ease),transform .62s var(--ease),opacity .4s ease,box-shadow .4s ease;
   will-change:transform,width;
+  cursor:pointer;
 }
+.folder.is-open{cursor:default}
 
 /* fanned: middle card in front, neighbours tucked behind */
 .folders:not([data-open]) .folder:nth-child(1){transform:translateX(58px) scale(.85);z-index:1}
@@ -239,9 +241,9 @@ button{font-family:inherit}
   cursor:pointer;
 }
 .folder__name{
-  font-size:16px;
+  font-size:15px;
   font-weight:700;
-  letter-spacing:0;
+  letter-spacing:.03em;
   color:var(--g50);
 }
 .folder__count{
@@ -253,7 +255,7 @@ button{font-family:inherit}
 /* open state */
 .folders[data-open] .folder:not(.is-open){width:120px;opacity:.92}
 .folders[data-open] .folder.is-open{width:680px;z-index:3}
-.folders[data-open] .folder.is-open .folder__name{font-size:19px}
+.folders[data-open] .folder.is-open .folder__name{font-size:17px;letter-spacing:.03em}
 
 .folders[data-open] .folder:not(.is-open) .folder__head{
   flex-direction:column;
