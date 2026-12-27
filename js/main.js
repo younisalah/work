@@ -113,10 +113,41 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     entryEl.textContent = entry;
   }
 
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function swapToApp() {
+    appEl.hidden = false;
+  }
+
+  // a thin white line sweeps down the screen and uncovers the cards behind it
+  function sweep() {
+    var bar = document.createElement('div');
+    bar.className = 'sweep';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+
+    lockEl.classList.add('is-wiping');
+    window.setTimeout(function () {
+      lockEl.classList.add('is-hidden');
+      lockEl.classList.remove('is-wiping');
+      if (bar.parentNode) bar.parentNode.removeChild(bar);
+    }, 460);
+  }
+
   function unlock() {
     try { sessionStorage.setItem(STORE_KEY, '1'); } catch (e) {}
-    lockEl.classList.add('is-hidden');
-    appEl.hidden = false;
+
+    swapToApp();
+
+    if (reduceMotion) {
+      lockEl.classList.add('is-hidden');
+      return;
+    }
+
+    // let the cards paint underneath before the wipe starts
+    requestAnimationFrame(function () {
+      requestAnimationFrame(sweep);
+    });
   }
 
   function relock() {
