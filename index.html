@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#212121">
 <meta name="robots" content="noindex">
 <title>work</title>
-<link rel="stylesheet" href="css/style.css?v=2">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 
@@ -14,6 +14,9 @@
   <div class="lock__entry" id="entry" aria-hidden="true"></div>
   <div class="keypad" id="keypad" role="group" aria-label="Number pad"></div>
   <p class="lock__msg" id="lockMsg" role="status" aria-live="polite"></p>
+  <input class="lock__native" id="pinInput" type="tel" inputmode="numeric" pattern="[0-9]*"
+         autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
+         aria-label="Code" tabindex="-1">
 </div>
 
 <main class="app" id="app" hidden>
