@@ -391,7 +391,7 @@ button,input,select,textarea{text-transform:inherit}
   .folders:not([data-open]) .folder:nth-child(3){transform:none}
 
   .folders[data-open] .folder:not(.is-open){width:100%;height:64px;opacity:.72}
-  .folders[data-open] .folder.is-open{width:100%;height:min(66vh,560px)}
+  .folders[data-open] .folder.is-open{width:100%;height:min(72vh,620px)}
 
   .folders:not([data-open]) .folder:nth-child(1) .folder__head,
   .folders:not([data-open]) .folder:nth-child(3) .folder__head{
@@ -503,4 +503,90 @@ button,input,select,textarea{text-transform:inherit}
 
 .lock__field::selection{background:transparent}
 
-/* a real number pad on phones, in case the keyboard stays down */
+/* ---------------- add a task ---------------- */
+
+.folder__add{margin:16px 2px 6px}
+
+.addbtn{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:46px;
+  height:46px;
+  margin:0 auto;
+  padding:0;
+  border-radius:50%;
+  border:1px solid rgba(250,250,250,.34);
+  background:rgba(255,255,255,.05);
+  color:var(--g50);
+  font:inherit;
+  font-size:24px;
+  line-height:1;
+  cursor:pointer;
+  -webkit-appearance:none;
+  appearance:none;
+  transition:background .2s ease,border-color .2s ease,transform .2s ease;
+}
+
+.addbtn:hover{background:rgba(255,255,255,.13);border-color:rgba(250,250,250,.6)}
+.addbtn:active{transform:scale(.96)}
+.addbtn[hidden]{display:none}
+
+.addform{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  padding:14px;
+  border-radius:14px;
+  background:var(--g800);
+  border:1px solid rgba(250,250,250,.12);
+}
+
+.addform[hidden]{display:none}
+
+.addform__input,
+.addform__note{
+  width:100%;
+  min-height:46px;
+  padding:12px 14px;
+  border-radius:10px;
+  border:1px solid rgba(250,250,250,.18);
+  background:var(--g900);
+  color:var(--g50);
+  font:inherit;
+  font-size:15px;
+  letter-spacing:.03em;
+  -webkit-appearance:none;
+  appearance:none;
+}
+
+.addform__note{min-height:88px;resize:vertical;line-height:1.5}
+
+.addform__input::placeholder,
+.addform__note::placeholder{color:var(--g400)}
+
+.addform__input:focus,
+.addform__note:focus{outline:none;border-color:rgba(250,250,250,.55)}
+
+.addform__actions{display:flex;gap:10px}
+
+.addform__save,
+.addform__cancel{
+  flex:1 1 0;
+  min-height:46px;
+  padding:12px 10px;
+  border-radius:10px;
+  border:1px solid rgba(250,250,250,.2);
+  background:rgba(255,255,255,.07);
+  color:var(--g50);
+  font:inherit;
+  font-size:14px;
+  letter-spacing:.07em;
+  cursor:pointer;
+  -webkit-appearance:none;
+  appearance:none;
+}
+
+.addform__save{background:var(--g50);color:var(--g900);border-color:var(--g50)}
+.addform__save:hover{background:var(--g200)}
+.addform__cancel:hover{background:rgba(255,255,255,.14)}
