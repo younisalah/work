@@ -37,6 +37,10 @@ body{
 
 button{font-family:inherit}
 
+/* chrome's default sheet drops text-transform on buttons, which kept the
+   card and folder titles in title case - put them back in caps */
+button,input,select,textarea{text-transform:inherit}
+
 /* ---------------- lock ---------------- */
 
 .lock{
