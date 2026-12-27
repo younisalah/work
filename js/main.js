@@ -84,7 +84,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   var appEl = document.getElementById('app');
   var entryEl = document.getElementById('entry');
   var msgEl = document.getElementById('lockMsg');
-  var keypadEl = document.getElementById('keypad');
   var lockBtn = document.getElementById('lockBtn');
   var foldersEl = document.getElementById('folders');
   var pinInput = document.getElementById('pinInput');
@@ -92,24 +91,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   var entry = '';
   var checking = false;
   var lastUnlock = 0;
-
-  // invisible tap grid: 1-9, then clear / 0 / delete
-  var KEYS = [
-    { key: '1' }, { key: '2' }, { key: '3' },
-    { key: '4' }, { key: '5' }, { key: '6' },
-    { key: '7' }, { key: '8' }, { key: '9' },
-    { key: 'C', aria: 'Clear' }, { key: '0' }, { key: 'DEL', aria: 'Delete' }
-  ];
-
-  KEYS.forEach(function (k) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'key';
-    b.textContent = k.key === 'DEL' ? 'DEL' : k.key;
-    b.dataset.key = k.key;
-    b.setAttribute('aria-label', k.aria || k.key);
-    keypadEl.appendChild(b);
-  });
 
   function paintEntry() {
     entryEl.textContent = entry;
@@ -211,24 +192,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     focusPin();
   }
 
-  function press(k) {
-    if (checking) return;
-    if (k === 'C') {
-      entry = '';
-      paintEntry();
-      return;
-    }
-    if (k === 'DEL') {
-      entry = entry.slice(0, -1);
-      paintEntry();
-      return;
-    }
-    if (entry.length >= LENGTH) return;
-    entry += k;
-    paintEntry();
-    if (entry.length === LENGTH) check();
-  }
-
   function check() {
     checking = true;
     sha256(entry).then(function (hash) {
@@ -252,19 +215,18 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     });
   }
 
-  keypadEl.addEventListener('click', function (e) {
-    var btn = e.target.closest('.key');
-    if (btn) press(btn.dataset.key);
-  });
-
   document.addEventListener('keydown', function (e) {
     if (lockEl.classList.contains('is-hidden')) {
       if (e.key === 'Escape') setOpenFolder('');
       return;
     }
-    if (/^[0-9]$/.test(e.key)) press(e.key);
-    else if (e.key === 'Backspace') press('DEL');
-    else if (e.key === 'Escape' || e.key === 'Delete') press('C');
+    if (e.key === 'Escape') {
+      if (pinInput) pinInput.value = '';
+      entry = '';
+      paintEntry();
+      return;
+    }
+    focusPin();
   });
 
   lockBtn.addEventListener('click', relock);
