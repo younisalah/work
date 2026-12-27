@@ -1,5 +1,5 @@
 /* work - offline shell */
-var CACHE = "work-v4";
+var CACHE = "work-v5";
 var CORE = [
   "./",
   "./index.html",
@@ -41,7 +41,9 @@ self.addEventListener("activate", function (e) {
 });
 
 function networkFirst(req, fallbackUrl) {
-  return fetch(req).then(function (res) {
+  /* bypass the browser http cache: github pages serves assets with a
+     10 minute max-age, which kept old css on screen after a deploy */
+  return fetch(new Request(req, { cache: "reload" })).then(function (res) {
     if (res && res.ok) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
