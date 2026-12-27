@@ -42,6 +42,15 @@
       "pinned": false
     },
     {
+      "id": "vault-app",
+      "section": "done",
+      "title": "Vault app",
+      "note": "Work site as an installable PWA on Android and Windows.",
+      "href": "https://younisalah.github.io/work/",
+      "tag": false,
+      "pinned": false
+    },
+    {
       "id": "portfolio-website",
       "section": "progress",
       "title": "Portfolio website",
