@@ -149,6 +149,32 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
       }, 90);
     });
 
+    // the visible pad is only a fallback: when the phone keyboard is up the
+    // screen gets shorter, so the pad steps aside
+    var viewport = window.visualViewport;
+
+    function keyboardUp() {
+      if (!viewport) return false;
+      return (window.innerHeight - viewport.height) > 120;
+    }
+
+    function syncPad() {
+      var up = keyboardUp();
+      lockEl.classList.toggle('kb-open', up);
+      lockEl.classList.toggle('pad-only', !up);
+    }
+
+    if (viewport) {
+      viewport.addEventListener('resize', syncPad);
+      viewport.addEventListener('scroll', syncPad);
+    }
+    window.addEventListener('resize', syncPad);
+    pinInput.addEventListener('focus', syncPad);
+    pinInput.addEventListener('blur', function () {
+      window.setTimeout(syncPad, 120);
+    });
+    syncPad();
+
     window.addEventListener('load', function () {
       window.setTimeout(focusPin, 300);
     });
@@ -201,6 +227,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   function relock() {
     try { sessionStorage.removeItem(STORE_KEY); } catch (e) {}
+    lockEl.classList.remove('kb-open');
     entry = '';
     checking = false;
     msgEl.textContent = '';
