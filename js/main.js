@@ -255,9 +255,12 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     var body = el('div', 'folder__body');
     var list = el('ul', 'files');
 
-    group.items.forEach(function (item) {
+    group.items.forEach(function (item, i) {
       var li = el('li');
       var card = el('article', 'file');
+      card.dataset.idx = String(i);
+      if (item.pinned) card.classList.add('is-pinned');
+      if (item.tagged) card.classList.add('is-tagged');
 
       var row = el('button', 'file__row');
       row.type = 'button';
@@ -275,6 +278,11 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
       row.appendChild(icon);
       row.appendChild(label);
+      if (item.tagged) {
+        var red = el('span', 'file__red');
+        red.setAttribute('aria-label', 'Tagged');
+        row.appendChild(red);
+      }
       row.appendChild(plus);
 
       var wrap = el('div', 'file__body');
@@ -317,9 +325,195 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     return sec;
   }
 
-  GROUPS.forEach(function (group) {
-    foldersEl.appendChild(buildFolder(group));
+  /* ---------- task state ---------- */
+
+  var STATE_KEY = 'work:tasks';
+
+  function loadState() {
+    var raw = null;
+    try { raw = localStorage.getItem(STATE_KEY); } catch (e) {}
+    if (!raw) return;
+    var saved;
+    try { saved = JSON.parse(raw); } catch (e) { return; }
+    if (!saved) return;
+    GROUPS.forEach(function (group) {
+      if (Array.isArray(saved[group.key])) {
+        group.items = saved[group.key].filter(function (it) {
+          return it && it.name;
+        });
+      }
+    });
+  }
+
+  function saveState() {
+    try {
+      var plain = {};
+      GROUPS.forEach(function (group) {
+        plain[group.key] = group.items.map(function (it) {
+          return {
+            name: it.name,
+            note: it.note || '',
+            href: it.href || '',
+            pinned: !!it.pinned,
+            tagged: !!it.tagged
+          };
+        });
+      });
+      localStorage.setItem(STATE_KEY, JSON.stringify(plain));
+    } catch (e) {}
+  }
+
+  function render() {
+    var openKey = foldersEl.dataset.open || '';
+    foldersEl.innerHTML = '';
+    GROUPS.forEach(function (group) {
+      foldersEl.appendChild(buildFolder(group));
+    });
+    if (openKey) {
+      var sec = foldersEl.querySelector('.folder[data-key="' + openKey + '"]');
+      if (sec) {
+        foldersEl.dataset.open = openKey;
+        sec.classList.add('is-open');
+        sec.querySelector('.folder__head').setAttribute('aria-expanded', 'true');
+      } else {
+        foldersEl.removeAttribute('data-open');
+      }
+    }
+  }
+
+  /* ---------- card menu: delete / pin / tag ---------- */
+
+  var menu = el('div', 'menu');
+  menu.id = 'menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+
+  [
+    { action: 'delete', label: 'Delete' },
+    { action: 'pin', label: 'Pin' },
+    { action: 'tag', label: 'Tag' }
+  ].forEach(function (entry) {
+    var b = el('button', 'menu__item');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.dataset.action = entry.action;
+    b.textContent = entry.label;
+    menu.appendChild(b);
   });
+
+  document.body.appendChild(menu);
+
+  var picked = null;
+
+  function groupFor(card) {
+    var folder = card.closest('.folder');
+    if (!folder) return null;
+    for (var i = 0; i < GROUPS.length; i++) {
+      if (GROUPS[i].key === folder.dataset.key) return GROUPS[i];
+    }
+    return null;
+  }
+
+  function closeMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    picked = null;
+  }
+
+  function openMenu(x, y, group, item) {
+    picked = { group: group, item: item };
+    menu.hidden = false;
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    var box = menu.getBoundingClientRect();
+    var left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8));
+    var top = Math.max(8, Math.min(y, window.innerHeight - box.height - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  menu.addEventListener('click', function (e) {
+    var btn = e.target.closest('.menu__item');
+    if (!btn || !picked) return;
+    var group = picked.group;
+    var item = picked.item;
+    var action = btn.dataset.action;
+
+    if (action === 'delete') {
+      group.items = group.items.filter(function (it) { return it !== item; });
+    } else if (action === 'pin') {
+      group.items = [item].concat(group.items.filter(function (it) { return it !== item; }));
+      item.pinned = true;
+    } else if (action === 'tag') {
+      item.tagged = !item.tagged;
+    }
+
+    saveState();
+    closeMenu();
+    render();
+  });
+
+  foldersEl.addEventListener('contextmenu', function (e) {
+    var card = e.target.closest('.file');
+    if (!card) return;
+    e.preventDefault();
+    var group = groupFor(card);
+    if (!group) return;
+    var item = group.items[Number(card.dataset.idx)];
+    if (!item) return;
+    openMenu(e.clientX, e.clientY, group, item);
+  });
+
+  // long press on a touch screen opens the same menu
+  var pressTimer = null;
+  var pressAt = null;
+  var pressFired = false;
+
+  foldersEl.addEventListener('touchstart', function (e) {
+    var card = e.target.closest('.file');
+    if (!card || e.touches.length !== 1) return;
+    var touch = e.touches[0];
+    pressAt = { x: touch.clientX, y: touch.clientY };
+    pressFired = false;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
+      var group = groupFor(card);
+      if (!group) return;
+      var item = group.items[Number(card.dataset.idx)];
+      if (!item) return;
+      pressFired = true;
+      openMenu(pressAt.x, pressAt.y, group, item);
+    }, 500);
+  }, { passive: true });
+
+  foldersEl.addEventListener('touchmove', function (e) {
+    if (!pressAt) return;
+    var touch = e.touches[0];
+    if (Math.abs(touch.clientX - pressAt.x) > 10 || Math.abs(touch.clientY - pressAt.y) > 10) {
+      clearTimeout(pressTimer);
+      pressAt = null;
+    }
+  }, { passive: true });
+
+  function endPress() {
+    clearTimeout(pressTimer);
+    pressAt = null;
+  }
+
+  foldersEl.addEventListener('touchend', endPress);
+  foldersEl.addEventListener('touchcancel', endPress);
+
+  document.addEventListener('pointerdown', function (e) {
+    if (!menu.hidden && !menu.contains(e.target)) closeMenu();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMenu();
+  });
+  window.addEventListener('resize', closeMenu);
+  window.addEventListener('scroll', closeMenu, true);
+
+  loadState();
+  render();
 
   function setOpenFolder(key) {
     var current = foldersEl.dataset.open || '';
@@ -347,6 +541,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
       setOpenFolder(head.closest('.folder').dataset.key);
       return;
     }
+    if (pressFired) { pressFired = false; return; }
     var row = e.target.closest('.file__row');
     if (row) {
       var card = row.closest('.file');
