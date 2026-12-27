@@ -1,0 +1,22 @@
+{
+  "items": [
+    { "id": "nsa-post-8", "section": "done", "title": "NSA post 8", "note": "", "tag": false, "pinned": false },
+    { "id": "work-folder-link", "section": "done", "title": "WORK folder link registered", "note": "", "tag": false, "pinned": false },
+    { "id": "controlling-deck-round-3", "section": "done", "title": "Controlling deck round 3", "note": "", "tag": false, "pinned": false },
+    { "id": "portfolio-site-fixes", "section": "done", "title": "Portfolio site fixes", "note": "Grid, taxonomy, mobile scroll.", "tag": false, "pinned": false },
+
+    { "id": "portfolio-website", "section": "progress", "title": "Portfolio website", "note": "Live build.", "href": "https://younisalah.github.io/bild-preview/", "tag": false, "pinned": false },
+    { "id": "mabt5lash-crumpled-paper", "section": "progress", "title": "MABT5LASH crumpled 3D paper", "note": "Crumpled paper study in 3D.", "tag": false, "pinned": false },
+
+    { "id": "controlling-deck-review", "section": "notes", "title": "Controlling deck review", "note": "", "tag": false, "pinned": false },
+    { "id": "accounting-file", "section": "notes", "title": "Accounting file", "note": "", "tag": false, "pinned": false },
+    { "id": "science-technology-file", "section": "notes", "title": "Science & Technology file", "note": "", "tag": false, "pinned": false },
+    { "id": "nsa-post-9", "section": "notes", "title": "NSA post 9", "note": "", "tag": false, "pinned": false },
+    { "id": "nsa-january-designs", "section": "notes", "title": "NSA January designs", "note": "13 frames.", "tag": false, "pinned": false },
+    { "id": "dar-al-tibb-edits", "section": "notes", "title": "Dar Al-Tibb edits 3 to 10", "note": "", "tag": false, "pinned": false },
+    { "id": "vamset-re-render", "section": "notes", "title": "vamset re-render", "note": "", "tag": false, "pinned": false },
+    { "id": "glass-shards-effect", "section": "notes", "title": "Glass shards effect", "note": "On Youssef's video.", "tag": false, "pinned": false },
+    { "id": "math-catch-up", "section": "notes", "title": "Math catch-up", "note": "", "tag": false, "pinned": false },
+    { "id": "first-music-track", "section": "notes", "title": "First music track", "note": "", "tag": false, "pinned": false }
+  ]
+}
