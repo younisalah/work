@@ -1,0 +1,595 @@
+/* Work — palette and plan
+   1. Base
+   2. Top bar and sections
+   3. Palette cards
+   4. List groups and cards
+   5. PIN gate
+   6. Motion and responsive
+   Mobile first: every rule below is the phone layout, wide screens are the
+   media queries at the end. */
+
+/* 1. Base ---------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+:root {
+    --ink: #111;
+    --text: #454544;
+    --muted: #8b8b89;
+    --g-050: #f4f4f4;
+    --g-100: #d7d7d7;
+    --g-200: #b0b0b0;
+    --blue: #1e71b9;
+    --red: #e13d18;
+    --font: "Jost", "Helvetica Neue", Arial, "Noto Sans Arabic", "Segoe UI",
+            -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--g-050);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+    margin: 0;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+}
+
+/* 2. Top bar and sections ------------------------------------------------ */
+.page {
+    padding: 22px 16px 64px;
+}
+
+.topbar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--g-200);
+    margin-bottom: 28px;
+}
+
+.topbar__title {
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    color: var(--ink);
+}
+
+.topbar__meta {
+    font-size: 9.5px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.section__title {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 1.7px;
+    text-transform: uppercase;
+    color: var(--ink);
+}
+
+.palette {
+    margin-bottom: 40px;
+}
+
+.palette > .section__title {
+    margin-bottom: 14px;
+}
+
+/* 3. Palette cards ------------------------------------------------------- */
+.swatches {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+
+.swatch {
+    background: #fff;
+    border: 1px solid var(--g-100);
+    padding: 16px 16px 14px;
+    display: grid;
+    gap: 14px;
+}
+
+/* The strips are the colour, drawn in CSS and gently moving. */
+.swatch__strips {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 62px;
+}
+
+.strip {
+    flex: 1 1 0;
+    height: 100%;
+    background: var(--c);
+    border-radius: 3px;
+    transform-origin: bottom center;
+    transform: scaleY(0.62);
+    animation: strip-rise 7s ease-in-out infinite;
+}
+
+.strip:nth-child(2) {
+    animation-delay: -1.4s;
+    transform: scaleY(0.86);
+}
+
+.strip:nth-child(3) {
+    animation-delay: -2.8s;
+    transform: scaleY(0.7);
+}
+
+.strip:nth-child(4) {
+    animation-delay: -4.2s;
+    transform: scaleY(0.94);
+}
+
+.strip:nth-child(5) {
+    animation-delay: -5.6s;
+    transform: scaleY(0.58);
+}
+
+@keyframes strip-rise {
+    0%,
+    100% {
+        transform: scaleY(0.58);
+    }
+    50% {
+        transform: scaleY(1);
+    }
+}
+
+.swatch__name {
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: var(--ink);
+}
+
+.swatch--feature .swatch__name {
+    font-weight: 500;
+}
+
+.spec {
+    display: grid;
+    gap: 3px;
+}
+
+.spec__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid var(--g-050);
+}
+
+.spec__row:last-child {
+    border-bottom: 0;
+}
+
+.spec dt {
+    font-size: 9px;
+    letter-spacing: 1.3px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.spec dd {
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 4. List groups and cards ----------------------------------------------- */
+.group {
+    margin-bottom: 34px;
+}
+
+.group__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--g-200);
+    margin-bottom: 12px;
+}
+
+.group__head .section__title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.group__head .section__title::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    background: var(--accent);
+    flex: 0 0 auto;
+}
+
+.group__count {
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    color: var(--muted);
+}
+
+.group__row {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--g-200) transparent;
+}
+
+.group__row::-webkit-scrollbar {
+    height: 5px;
+}
+
+.group__row::-webkit-scrollbar-thumb {
+    background: var(--g-200);
+}
+
+.group__row::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.card {
+    flex: 0 0 min(286px, 78vw);
+    scroll-snap-align: start;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--g-100);
+    border-left: 3px solid var(--accent);
+}
+
+.card__toggle {
+    position: relative;
+    appearance: none;
+    -webkit-appearance: none;
+    display: grid;
+    gap: 10px;
+    width: 100%;
+    padding: 14px 14px 13px;
+    border: 0;
+    background: none;
+    text-align: right;
+    cursor: pointer;
+}
+
+/* Small marker so a card reads as something that opens. */
+.card__toggle::after {
+    content: "+";
+    position: absolute;
+    top: 9px;
+    left: 12px;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--muted);
+}
+
+.card.is-open .card__toggle::after {
+    content: "\2013";
+}
+
+.card__title {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink);
+}
+
+.card__meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.chip {
+    display: inline-block;
+    padding: 3px 7px 2px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.card__date {
+    font-size: 9.5px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.card__panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.32s ease;
+}
+
+.card__panel > * {
+    overflow: hidden;
+    min-height: 0;
+}
+
+.card.is-open .card__panel {
+    grid-template-rows: 1fr;
+}
+
+/* No padding here: padding would hold the panel open at a few pixels when it
+   is collapsed. The padding lives on the text inside. */
+.card__panel-inner {
+    background: var(--g-050);
+}
+
+.card__details {
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--text);
+}
+
+.card__link {
+    display: inline-block;
+    margin: 0 14px 14px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid currentColor;
+    font-size: 11px;
+    letter-spacing: 0.4px;
+    color: var(--ink);
+    word-break: break-all;
+}
+
+.card__toggle:focus-visible,
+.card__link:focus-visible,
+.pin__key:focus-visible {
+    outline: 1px solid var(--blue);
+    outline-offset: 2px;
+}
+
+/* 5. PIN gate ------------------------------------------------------------ */
+.pin {
+    position: fixed;
+    inset: 0;
+    z-index: 400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--g-050);
+}
+
+.pin[hidden] {
+    display: none;
+}
+
+.pin__card {
+    width: 100%;
+    max-width: 300px;
+    padding: 28px 22px 24px;
+    background: #fff;
+    border: 1px solid var(--g-100);
+    text-align: center;
+}
+
+.pin__eyebrow {
+    font-size: 9.5px;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pin__title {
+    margin: 6px 0 20px;
+    font-size: 26px;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+    color: var(--ink);
+}
+
+.pin__label {
+    margin-bottom: 8px;
+    font-size: 9.5px;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pin__dots {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+.pin__dot {
+    width: 11px;
+    height: 11px;
+    border: 1px solid var(--g-200);
+    border-radius: 50%;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pin__dot.is-filled {
+    background: var(--ink);
+    border-color: var(--ink);
+}
+
+.pin__pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.pin__key {
+    appearance: none;
+    -webkit-appearance: none;
+    padding: 0;
+    height: 52px;
+    border: 1px solid var(--g-100);
+    background: #fff;
+    color: var(--ink);
+    font-size: 17px;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+.pin__key:hover {
+    background: var(--g-050);
+    border-color: var(--g-200);
+}
+
+.pin__key:active {
+    background: var(--g-100);
+}
+
+.pin__key--fn {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+}
+
+.pin__error {
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--red);
+}
+
+.pin__error[hidden] {
+    display: none;
+}
+
+.pin__card.is-wrong {
+    animation: pin-shake 0.32s ease;
+}
+
+@keyframes pin-shake {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    25% {
+        transform: translateX(-6px);
+    }
+    75% {
+        transform: translateX(6px);
+    }
+}
+
+/* 6. Motion and responsive ----------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+    .strip {
+        animation: none;
+        transform: none;
+    }
+
+    .card__panel,
+    .pin__dot {
+        transition: none;
+    }
+
+    .pin__card.is-wrong {
+        animation: none;
+    }
+}
+
+@media (min-width: 560px) {
+    .page {
+        padding: 26px 24px 72px;
+    }
+
+    .swatches {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+    }
+}
+
+@media (min-width: 900px) {
+    .page {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 34px 32px 90px;
+    }
+
+    .topbar__title {
+        font-size: 24px;
+    }
+
+    .swatches {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+    }
+
+    .swatch {
+        padding: 18px 18px 16px;
+    }
+
+    .swatch__strips {
+        height: 78px;
+    }
+
+    .card {
+        flex-basis: 262px;
+    }
+
+    .group {
+        margin-bottom: 44px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .swatches {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .swatch__strips {
+        height: 92px;
+    }
+}
