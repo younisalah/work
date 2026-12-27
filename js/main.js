@@ -215,19 +215,6 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     });
   }
 
-  document.addEventListener('keydown', function (e) {
-    if (lockEl.classList.contains('is-hidden')) {
-      if (e.key === 'Escape') setOpenFolder('');
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (pinInput) pinInput.value = '';
-      entry = '';
-      paintEntry();
-      return;
-    }
-    focusPin();
-  });
 
   lockBtn.addEventListener('click', relock);
   // the corner has no label: it locks on hover, and on tap for touch screens
