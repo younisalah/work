@@ -371,40 +371,147 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
 
   /* ---------- task state ---------- */
 
+  /* tasks live in two layers:
+     - data/items.json in the repo (edited by hand, read on every load)
+     - this browser (localStorage): tasks added here, plus pin/tag/delete
+       overrides for the repo ones, keyed by the id in the file */
   var STATE_KEY = 'work:tasks';
+  var DATA_URL = 'data/items.json';
+  var SECTION_KEYS = { done: 'done', progress: 'progress', notes: 'planned', planned: 'planned' };
 
-  function loadState() {
+  var state = { overrides: {}, own: [], deleted: [] };
+
+  // what the page shows if data/items.json cannot be read (offline, file://)
+  var FALLBACK = [];
+  GROUPS.forEach(function (group) {
+    group.items.forEach(function (it, i) {
+      FALLBACK.push({
+        id: group.key + '-' + (i + 1),
+        section: group.key,
+        title: it.name,
+        note: it.note || '',
+        href: it.href || '',
+        pinned: !!it.pinned,
+        tag: !!it.tagged
+      });
+    });
+  });
+
+  var repoItems = FALLBACK.slice();
+
+  function readState() {
     var raw = null;
     try { raw = localStorage.getItem(STATE_KEY); } catch (e) {}
     if (!raw) return;
     var saved;
     try { saved = JSON.parse(raw); } catch (e) { return; }
-    if (!saved) return;
-    GROUPS.forEach(function (group) {
-      if (Array.isArray(saved[group.key])) {
-        group.items = saved[group.key].filter(function (it) {
-          return it && it.name;
-        });
-      }
-    });
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.overrides && typeof saved.overrides === 'object') state.overrides = saved.overrides;
+    if (Array.isArray(saved.own)) {
+      state.own = saved.own.filter(function (it) { return it && it.id && it.title; });
+    }
+    if (Array.isArray(saved.deleted)) state.deleted = saved.deleted;
   }
 
   function saveState() {
-    try {
-      var plain = {};
-      GROUPS.forEach(function (group) {
-        plain[group.key] = group.items.map(function (it) {
-          return {
-            name: it.name,
-            note: it.note || '',
-            href: it.href || '',
-            pinned: !!it.pinned,
-            tagged: !!it.tagged
-          };
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function newId() {
+    return 'u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function loadRepo() {
+    var url = DATA_URL + '?t=' + Date.now();
+    return fetch(url, { cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && Array.isArray(data.items)) repoItems = data.items;
+      })
+      .catch(function () {});
+  }
+
+  function merge() {
+    GROUPS.forEach(function (group) {
+      var items = [];
+
+      repoItems.forEach(function (raw) {
+        if (!raw || !raw.id) return;
+        var key = SECTION_KEYS[raw.section] || raw.section;
+        if (key !== group.key) return;
+        if (state.deleted.indexOf(raw.id) >= 0) return;
+        var ov = state.overrides[raw.id] || {};
+        items.push({
+          id: raw.id,
+          src: 'repo',
+          name: raw.title || raw.name || '',
+          note: raw.note || '',
+          href: raw.href || '',
+          pinned: 'pinned' in ov ? !!ov.pinned : !!raw.pinned,
+          tagged: 'tagged' in ov ? !!ov.tagged : !!raw.tag
         });
       });
-      localStorage.setItem(STATE_KEY, JSON.stringify(plain));
-    } catch (e) {}
+
+      state.own.forEach(function (own) {
+        var key = SECTION_KEYS[own.section] || own.section;
+        if (key !== group.key) return;
+        items.push({
+          id: own.id,
+          src: 'own',
+          name: own.title,
+          note: own.note || '',
+          href: own.href || '',
+          pinned: !!own.pinned,
+          tagged: !!own.tagged
+        });
+      });
+
+      items.sort(function (a, b) {
+        if (!!a.pinned === !!b.pinned) return 0;
+        return a.pinned ? -1 : 1;
+      });
+
+      group.items = items;
+    });
+  }
+
+  function setFlag(item, flag, value) {
+    if (item.src === 'repo') {
+      var ov = state.overrides[item.id] || (state.overrides[item.id] = {});
+      ov[flag] = value;
+    } else {
+      state.own.forEach(function (own) {
+        if (own.id === item.id) own[flag] = value;
+      });
+    }
+    saveState();
+    merge();
+    render();
+  }
+
+  function removeItem(item) {
+    if (item.src === 'repo') {
+      if (state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
+    } else {
+      state.own = state.own.filter(function (own) { return own.id !== item.id; });
+    }
+    saveState();
+    merge();
+    render();
+  }
+
+  function addItem(group, title, note) {
+    state.own.push({
+      id: newId(),
+      section: group.key,
+      title: title,
+      note: note || '',
+      pinned: false,
+      tagged: false
+    });
+    saveState();
+    merge();
+    render();
   }
 
   function render() {
@@ -483,18 +590,15 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     var item = picked.item;
     var action = btn.dataset.action;
 
-    if (action === 'delete') {
-      group.items = group.items.filter(function (it) { return it !== item; });
-    } else if (action === 'pin') {
-      group.items = [item].concat(group.items.filter(function (it) { return it !== item; }));
-      item.pinned = true;
-    } else if (action === 'tag') {
-      item.tagged = !item.tagged;
-    }
-
-    saveState();
     closeMenu();
-    render();
+
+    if (action === 'delete') {
+      removeItem(item);
+    } else if (action === 'pin') {
+      setFlag(item, 'pinned', true);
+    } else if (action === 'tag') {
+      setFlag(item, 'tagged', !item.tagged);
+    }
   });
 
   foldersEl.addEventListener('contextmenu', function (e) {
@@ -556,8 +660,13 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
   window.addEventListener('resize', closeMenu);
   window.addEventListener('scroll', closeMenu, true);
 
-  loadState();
+  readState();
+  merge();
   render();
+  loadRepo().then(function () {
+    merge();
+    render();
+  });
 
   function setOpenFolder(key) {
     var current = foldersEl.dataset.open || '';
@@ -605,13 +714,9 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
       return;
     }
 
-    var item = { name: name };
     var note = (noteField.value || '').trim();
-    if (note) item.note = note;
 
-    group.items.push(item);
-    saveState();
-    render();
+    addItem(group, name, note);
 
     var body = foldersEl.querySelector('.folder[data-key="' + group.key + '"] .folder__body');
     if (body) body.scrollTop = body.scrollHeight;
