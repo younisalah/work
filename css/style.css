@@ -56,6 +56,7 @@ button,input,select,textarea{text-transform:inherit}
 .lock__entry{
   position:absolute;
   inset:0;
+  z-index:3;
   display:grid;
   place-items:center;
   padding:24px;
@@ -78,6 +79,7 @@ button,input,select,textarea{text-transform:inherit}
 .keypad{
   position:absolute;
   inset:0;
+  z-index:4;
   display:grid;
   grid-template-columns:repeat(3,1fr);
   grid-template-rows:repeat(4,1fr);
@@ -440,9 +442,6 @@ button,input,select,textarea{text-transform:inherit}
 
 @media (max-width:520px){
   .bar{padding:16px 18px 0}
-  .keypad{grid-template-columns:repeat(3,58px);gap:12px}
-  .key{width:58px;height:58px;font-size:18px}
-  .lock__inner{gap:20px}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -505,91 +504,56 @@ button,input,select,textarea{text-transform:inherit}
 .menu__item:hover,
 .menu__item:focus-visible{background:var(--g700);outline:none}
 
-/* ---------------- native keyboard for the code ---------------- */
+/* ---------------- the code field (brings up the phone keyboard) ---------------- */
 
-.lock__native{
-  position:fixed;
-  left:50%;
-  top:50%;
-  width:1px;
-  height:1px;
+.lock__field{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  width:100%;
+  height:100%;
   margin:0;
   padding:0;
   border:0;
-  opacity:.01;
-  font-size:16px;
-  color:transparent;
+  outline:none;
   background:transparent;
+  color:transparent;
+  -webkit-text-fill-color:transparent;
   caret-color:transparent;
-  pointer-events:none;
-  z-index:-1;
+  font-size:16px;
+  text-align:center;
+  opacity:1;
 }
 
-/* ---------------- add a task ---------------- */
+.lock__field::selection{background:transparent}
 
-.folder__add{margin:14px 2px 6px}
-
-.addbtn{
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  width:46px;
-  height:46px;
-  margin:0 auto;
-  padding:0;
-  border-radius:50%;
-  border:1px solid rgba(250,250,250,.34);
-  background:rgba(255,255,255,.05);
-  color:var(--g50);
-  font:inherit;
-  font-size:24px;
-  line-height:1;
-  cursor:pointer;
-  transition:background .2s ease,border-color .2s ease,transform .2s ease;
+/* a real number pad on phones, in case the keyboard stays down */
+@media (max-width:760px),(hover:none){
+  .keypad{
+    inset:auto 0 0 0;
+    height:auto;
+    padding:0 16px calc(16px + env(safe-area-inset-bottom));
+    gap:10px;
+    grid-template-columns:repeat(3,1fr);
+    grid-template-rows:repeat(4,62px);
+  }
+  .key{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:100%;
+    height:100%;
+    border:1px solid rgba(250,250,250,.16);
+    border-radius:14px;
+    background:rgba(255,255,255,.045);
+    color:var(--g200);
+    font-size:23px;
+    letter-spacing:.04em;
+  }
+  .key:active{background:rgba(255,255,255,.15)}
+  .lock__entry{
+    align-items:start;
+    padding-top:18vh;
+    font-size:clamp(48px,15vw,92px);
+  }
 }
-
-.addbtn:hover{background:rgba(255,255,255,.13);border-color:rgba(250,250,250,.6)}
-.addbtn:active{transform:scale(.96)}
-.addbtn[hidden]{display:none}
-
-.addform{display:flex;flex-direction:column;gap:10px}
-.addform[hidden]{display:none}
-
-.addform__input,
-.addform__note{
-  width:100%;
-  padding:12px 13px;
-  border-radius:10px;
-  border:1px solid rgba(255,255,255,.18);
-  background:rgba(0,0,0,.22);
-  color:var(--g50);
-  font:inherit;
-  font-size:15px;
-  letter-spacing:.03em;
-}
-
-.addform__note{min-height:76px;resize:vertical;line-height:1.5}
-.addform__input::placeholder,
-.addform__note::placeholder{color:var(--g400)}
-.addform__input:focus,
-.addform__note:focus{outline:none;border-color:rgba(250,250,250,.55)}
-
-.addform__actions{display:flex;gap:10px}
-
-.addform__save,
-.addform__cancel{
-  flex:1 1 0;
-  padding:12px 10px;
-  border-radius:10px;
-  border:1px solid rgba(255,255,255,.2);
-  background:rgba(255,255,255,.07);
-  color:var(--g50);
-  font:inherit;
-  font-size:14px;
-  letter-spacing:.07em;
-  cursor:pointer;
-}
-
-.addform__save{background:var(--g50);color:var(--g900);border-color:var(--g50)}
-.addform__save:hover{background:var(--g200)}
-.addform__cancel:hover{background:rgba(255,255,255,.14)}
