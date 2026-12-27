@@ -615,3 +615,62 @@ button,input,select,textarea{text-transform:inherit}
 }
 .install:hover{background:rgba(66,66,66,.85);color:var(--g50)}
 .install[hidden]{display:none}
+
+/* ---------------- nothing but grey ----------------
+   chrome on android paints a blue tap highlight over anything it thinks is
+   tappable, and the default focus ring is blue too. kill both everywhere so
+   the only colour in an interaction is the grey of the card itself. */
+
+html,
+body{
+  -webkit-tap-highlight-color:transparent;
+}
+
+*,
+*::before,
+*::after{
+  -webkit-tap-highlight-color:transparent;
+}
+
+a,
+button,
+[role="button"],
+[tabindex],
+input,
+textarea,
+select,
+label,
+summary,
+.folder,
+.folder__head,
+.folder__body,
+.file,
+.file__row,
+.menu,
+.menu__item,
+.addbtn,
+.addform,
+.install{
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;
+}
+
+/* no default ring, no blue - a quiet grey hairline for keyboard users only */
+*:focus{outline:none}
+*:focus:not(:focus-visible){outline:none}
+*:focus-visible{
+  outline:1px solid rgba(250,250,250,.26);
+  outline-offset:2px;
+}
+.folder__head:focus-visible,
+.file__row:focus-visible{
+  outline:1px solid rgba(250,250,250,.26);
+  outline-offset:-3px;
+}
+
+/* text selection is grey too */
+::selection{background:var(--g700);color:var(--g50)}
+::-moz-selection{background:var(--g700);color:var(--g50)}
+
+input,
+textarea{caret-color:var(--g200)}
