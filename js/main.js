@@ -38,7 +38,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     {
       key: 'done',
       name: 'Done',
-      shade: '#212121',
+      shade: '#424242',
       items: [
         { name: 'NSA post 8' },
         { name: 'WORK folder link registered' },
@@ -49,7 +49,7 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
     {
       key: 'progress',
       name: 'In Progress',
-      shade: '#424242',
+      shade: '#616161',
       items: [
         {
           name: 'Portfolio website',
@@ -345,7 +345,10 @@ const PIN_HASH = '36ab771eba23f49d7ae43af88c601f3de8fccb201250906a4085444ae765f2
       var card = row.closest('.file');
       var open = card.classList.toggle('is-open');
       row.setAttribute('aria-expanded', String(open));
+      return;
     }
+    var closed = e.target.closest('.folder:not(.is-open)');
+    if (closed) setOpenFolder(closed.dataset.key);
   });
 
   /* ---------- boot ---------- */
