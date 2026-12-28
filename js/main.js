@@ -80,6 +80,8 @@
   var entryEl = document.getElementById('entry');
   var msgEl = document.getElementById('lockMsg');
   var lockBtn = document.getElementById('lockBtn');
+  var switchBtn = document.getElementById('switchBtn');
+  var userEl = document.getElementById('userName');
   var foldersEl = document.getElementById('folders');
   var pinInput = document.getElementById('pinInput');
   var hintEl = document.getElementById('lockHint');
@@ -229,6 +231,7 @@
   function unlock() {
     lastUnlock = Date.now();
     migrateOldState();
+    renderUser();
     merge();
     render();
     if (pinInput) {
@@ -269,6 +272,7 @@
     setOpenFolder('');
     merge();
     render();
+    renderUser();
     lockEl.classList.remove('is-hidden');
     appEl.hidden = true;
     focusPin();
@@ -407,11 +411,27 @@
   }
 
   lockBtn.addEventListener('click', relock);
-  // the corner has no label: it locks on hover, and on tap for touch screens
-  lockBtn.addEventListener('mouseenter', function () {
-    if (Date.now() - lastUnlock < 800) return;
-    relock();
-  });
+
+  // switching takes two taps: the label asks before the space is let go
+  var switchArmed = 0;
+  if (switchBtn) {
+    switchBtn.addEventListener('click', function () {
+      if (Date.now() - switchArmed > 3000) {
+        switchArmed = Date.now();
+        switchBtn.textContent = 'Sure?';
+        window.setTimeout(function () {
+          if (Date.now() - switchArmed < 3000) return;
+          switchBtn.textContent = 'Switch';
+        }, 3200);
+        return;
+      }
+      switchArmed = 0;
+      switchBtn.textContent = 'Switch';
+      try { localStorage.removeItem(SPACE_KEY); } catch (e) {}
+      relock();
+      askName();
+    });
+  }
 
   /* ---------- cards ---------- */
 
@@ -645,6 +665,58 @@
         applyState(payload);
         return key;
       });
+    });
+  }
+
+  function showCode() {
+    phase = 'code';
+    pendingCode = '';
+    pendingUser = '';
+    setHint('');
+    if (nameInput) nameInput.hidden = true;
+    entry = '';
+    paintEntry();
+  }
+
+  function renderUser() {
+    if (!userEl) return;
+    userEl.textContent = spaceUser || '';
+    userEl.hidden = !spaceUser;
+  }
+
+  // the name in the header is the only label on the page: tapping it renames
+  if (userEl) {
+    userEl.addEventListener('click', function () {
+      if (!dataKey || !userEl.parentNode) return;
+      var field = document.createElement('input');
+      field.className = 'bar__rename';
+      field.type = 'text';
+      field.value = spaceUser || '';
+      field.setAttribute('aria-label', 'Your name');
+      field.setAttribute('autocomplete', 'off');
+      field.setAttribute('spellcheck', 'false');
+      userEl.hidden = true;
+      userEl.parentNode.insertBefore(field, userEl);
+      field.focus();
+      try { field.select(); } catch (e) {}
+
+      var done = false;
+      function finish(save) {
+        if (done) return;
+        done = true;
+        var next = (field.value || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+        if (save && next) {
+          spaceUser = next;
+          saveState();
+        }
+        if (field.parentNode) field.parentNode.removeChild(field);
+        renderUser();
+      }
+      field.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { finish(false); }
+      });
+      field.addEventListener('blur', function () { finish(true); });
     });
   }
 
@@ -1327,8 +1399,10 @@
   render();
   fetchEnvelope();
   paintEntry();
-  // no space on this device: it asks who is here before it can be opened
-  if (!readSpace()) askName();
+  // a device that already has a space asks only for its code; a device without
+  // one asks who is here first
+  if (readSpace()) showCode();
+  else askName();
 })();
 
 /* ---------- installable app ---------- */
