@@ -9,6 +9,8 @@
 }
 
 :root{
+  /* one family for everything: the app, the fields and the code digits */
+  --font:"Merriweather",Georgia,"Times New Roman",serif;
   --g50:#FAFAFA;  --g100:#F5F5F5; --g200:#EEEEEE; --g300:#E0E0E0;
   --g400:#BDBDBD; --g500:#9E9E9E; --g600:#757575; --g700:#616161;
   --g800:#424242; --g900:#212121;
@@ -28,14 +30,17 @@ body{
   background:var(--bg);
   color:var(--ink);
   text-transform:uppercase;
-  font-family:"Merriweather",Georgia,"Times New Roman",serif;
+  font-family:var(--font);
   font-size:16px;
   line-height:1.6;
   -webkit-font-smoothing:antialiased;
   -moz-osx-font-smoothing:grayscale;
 }
 
-button{font-family:inherit}
+button,
+input,
+select,
+textarea{font-family:var(--font)}
 
 /* chrome's default sheet drops text-transform on buttons, which kept the
    card and folder titles in title case - put them back in caps */
@@ -177,16 +182,54 @@ button,input,select,textarea{text-transform:inherit}
 }
 
 .bar{
+  position:sticky;
+  top:0;
+  z-index:20;
   display:flex;
-  align-items:center;
-  justify-content:space-between;
-  padding:14px 14px 0;
+  flex-direction:column;
+  padding:12px 10px 2px;
+  background:var(--bg);
 }
 
-/* backup lives in the corner: two quiet grey words */
-.bar__tools{display:flex;align-items:center;gap:2px}
+/* the name stays at the top of the screen, and the quiet grey words sit in
+   the corner beside it */
+.bar__rename{
+  width:min(52vw,260px);
+  padding:2px 4px;
+  border:0;
+  border-bottom:1px solid rgba(250,250,250,.24);
+  background:none;
+  color:var(--g50);
+  font-size:11px;
+  letter-spacing:.2em;
+  text-align:center;
+  outline:none;
+  -webkit-appearance:none;
+  appearance:none;
+}
+.bar__user{
+  align-self:center;
+  padding:2px 4px;
+  border:0;
+  background:none;
+  font:inherit;
+  max-width:52vw;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:11px;
+  letter-spacing:.2em;
+  color:var(--g300);
+  text-align:center;
+}
+.bar__tools{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:0;
+}
 .bar__tool{
-  padding:10px 9px;
+  padding:10px 7px;
   border:0;
   background:none;
   color:var(--g500);
@@ -200,18 +243,6 @@ button,input,select,textarea{text-transform:inherit}
 }
 .bar__tool:hover,
 .bar__tool:focus-visible{color:var(--g50)}
-/* no label on purpose: the corner is a quiet hit area that locks the page */
-.bar__lock{
-  width:48px;
-  height:48px;
-  padding:0;
-  border:0;
-  background:none;
-  cursor:pointer;
-  -webkit-tap-highlight-color:transparent;
-}
-.bar__lock:focus-visible{outline:1px solid rgba(255,255,255,.16);outline-offset:-6px}
-
 .stage{
   flex:1 1 auto;
   display:flex;
@@ -480,7 +511,7 @@ button,input,select,textarea{text-transform:inherit}
 }
 
 @media (max-width:520px){
-  .bar{padding:16px 18px 0}
+  .bar{padding:12px 12px 2px}
 }
 
 @media (prefers-reduced-motion:reduce){
