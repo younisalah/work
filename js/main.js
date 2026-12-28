@@ -90,7 +90,7 @@
   var entry = '';
   var checking = false;
   var lastUnlock = 0;
-  var phase = 'code';   // 'name' or 'confirm' while a new space is being set
+  var phase = 'code';   // 'name' while a new space is being named
   var pendingCode = '';
   var pendingUser = '';
 
@@ -285,11 +285,6 @@
     checking = true;
     var code = entry;
 
-    if (phase === 'confirm') {
-      confirmSpace(code);
-      return;
-    }
-
     var env = readSpace();
     if (env) {
       openSpace(code, env)
@@ -309,13 +304,18 @@
     // first run on this device: the shared file decides if it is really new
     loadRepo(code).then(function (key) {
       if (!key) {
-        checking = false;
-        askNewSpace(code);
-        return;
+        // nothing to open here, so this code becomes the code of a new space
+        return createSpace(code, pendingUser || readPending()).then(function () {
+          writePending('');
+          announceSpace(spaceUser);
+          checking = false;
+          unlock();
+        });
       }
       return readLegacy(key)
-        .then(function () { return createSpace(code, pendingUser); })
+        .then(function () { return createSpace(code, pendingUser || readPending()); })
         .then(function () {
+          writePending('');
           checking = false;
           unlock();
         });
@@ -358,51 +358,13 @@
       return;
     }
     pendingUser = name;
+    writePending(name);
     nameInput.hidden = true;
     nameInput.blur();
     phase = 'code';
     setHint('');
     paintEntry();
     focusPin();
-  }
-
-  // no space here and the shared file did not open: this device gets its own
-  function askNewSpace(code) {
-    phase = 'confirm';
-    pendingCode = code;
-    entry = '';
-    paintEntry();
-    setHint('New space\nType your code again to create it');
-    focusPin();
-  }
-
-  function confirmSpace(code) {
-    if (code !== pendingCode) {
-      checking = false;
-      lockEl.classList.add('is-wrong');
-      setHint('Codes do not match\nType your code again');
-      window.setTimeout(function () {
-        lockEl.classList.remove('is-wrong');
-        entry = '';
-        paintEntry();
-      }, 480);
-      return;
-    }
-
-    state = { overrides: {}, own: [], deleted: [] };
-    createSpace(pendingCode, pendingUser).then(function () {
-      announceSpace(pendingUser);
-      phase = 'code';
-      pendingCode = '';
-      setHint('');
-      checking = false;
-      unlock();
-    }).catch(function () {
-      checking = false;
-      setHint('Could not save the space\nTry again');
-      entry = '';
-      paintEntry();
-    });
   }
 
   function setHint(text) {
@@ -637,7 +599,27 @@
   }
 
   function writeSpace(env) {
-    try { localStorage.setItem(SPACE_KEY, JSON.stringify(env)); } catch (e) {}
+    try {
+      localStorage.setItem(SPACE_KEY, JSON.stringify(env));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* the name typed on a device without a space is kept until the space is
+     made, so a reload in the middle of setup does not ask for it again */
+  var PENDING_KEY = 'vault:pending';
+
+  function readPending() {
+    try { return localStorage.getItem(PENDING_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function writePending(name) {
+    try {
+      if (name) localStorage.setItem(PENDING_KEY, name);
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (e) {}
   }
 
   // what a space holds: the name kept with it, and the list
@@ -655,7 +637,8 @@
       return encryptJSON(key, spacePayload()).then(function (box) {
         dataKey = key;
         var env = { v: 1, iterations: ITERATIONS, salt: salt, iv: box.iv, ciphertext: box.ciphertext };
-        writeSpace(env);
+        if (!writeSpace(env)) setHint('Could not save on this device\nPrivate browsing?');
+        else setHint('');
         return env;
       });
     });
@@ -1418,8 +1401,14 @@
   paintEntry();
   // a device that already has a space asks only for its code; a device without
   // one asks who is here first
-  if (readSpace()) showCode();
-  else askName();
+  if (readSpace()) {
+    showCode();
+  } else if (readPending()) {
+    pendingUser = readPending();
+    showCode();
+  } else {
+    askName();
+  }
 })();
 
 /* ---------- installable app ---------- */
