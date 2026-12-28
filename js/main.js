@@ -289,8 +289,9 @@
     if (env) {
       openSpace(code, env)
         .then(function () { return loadRepo(code); })
-        .then(function () {
+        .then(function (shared) {
           if (repoKey) tidyOwnerName();
+          importShared(shared);
           checking = false;
           unlock();
         })
@@ -302,7 +303,8 @@
     }
 
     // first run on this device: the shared file decides if it is really new
-    loadRepo(code).then(function (key) {
+    loadRepo(code).then(function (shared) {
+      var key = shared && shared.key;
       if (!key) {
         // nothing to open here, so this code becomes the code of a new space
         return createSpace(code, pendingUser || readPending()).then(function () {
@@ -315,6 +317,7 @@
       return readLegacy(key)
         .then(function () { return createSpace(code, pendingUser || readPending()); })
         .then(function () {
+          importShared(shared);
           writePending('');
           checking = false;
           unlock();
@@ -586,6 +589,7 @@
       state.own = saved.own.filter(function (it) { return it && it.id && it.title; });
     }
     if (Array.isArray(saved.deleted)) state.deleted = saved.deleted;
+    if (saved.imported) state.imported = true;
   }
 
   function readSpace() {
@@ -624,7 +628,7 @@
 
   // what a space holds: the name kept with it, and the list
   function spacePayload() {
-    return { user: spaceUser, overrides: state.overrides, own: state.own, deleted: state.deleted };
+    return { user: spaceUser, imported: !!state.imported, overrides: state.overrides, own: state.own, deleted: state.deleted };
   }
 
   // a new device makes its own space: its own salt, its own code, its own list
@@ -720,26 +724,48 @@
     });
   }
 
-  // the shared file opens with the code or stays out of the way, silently
+  /* the old shared file is only ever read to hand its tasks once to the
+     owner's own space. It is never shown as a list: every space shows what it
+     holds itself, so nobody else can open a list that is not theirs. */
   function loadRepo(code) {
     return fetchEnvelope().then(function (shared) {
       if (!shared) return null;
       return deriveKey(code, shared.salt, shared.iterations).then(function (key) {
         return decryptJSON(key, shared.iv, shared.ciphertext).then(function (payload) {
           repoKey = key;
-          repoItems = payload && Array.isArray(payload.items) ? payload.items : [];
-          return key;
+          return { key: key, items: payload && Array.isArray(payload.items) ? payload.items : [] };
         });
       }).catch(function () {
         repoKey = null;
-        repoItems = [];
         return null;
       });
     }).catch(function () {
       repoKey = null;
-      repoItems = [];
       return null;
     });
+  }
+
+  // the owner's space takes the old list once, and keeps it from then on
+  function importShared(shared) {
+    if (!shared || !shared.items || !shared.items.length) return;
+    if (state.imported) return;
+    if (String(spaceUser || '').toUpperCase() !== OWNER_NAME) return;
+    var have = {};
+    state.own.forEach(function (it) { if (it && it.id) have[it.id] = 1; });
+    shared.items.forEach(function (raw) {
+      if (!raw || !raw.id || have[raw.id]) return;
+      state.own.push({
+        id: raw.id,
+        section: SECTION_KEYS[raw.section] || raw.section || 'planned',
+        title: raw.title || raw.name || '',
+        note: raw.note || '',
+        href: raw.href || '',
+        pinned: !!raw.pinned,
+        tagged: !!(raw.tag || raw.tagged)
+      });
+    });
+    state.imported = true;
+    saveState();
   }
 
   // the build before this one kept one state per code, encrypted with the
