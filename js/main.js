@@ -295,6 +295,7 @@
       openSpace(code, env)
         .then(function () { return loadRepo(code); })
         .then(function () {
+          if (repoKey) tidyOwnerName();
           checking = false;
           unlock();
         })
@@ -647,7 +648,9 @@
   // a new device makes its own space: its own salt, its own code, its own list
   function createSpace(code, user) {
     var salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
-    spaceUser = user || '';
+    // the owner's space (its code also opens the shared list) starts at WAAD
+    // when the old name was never really his; anyone else keeps what they typed
+    spaceUser = repoKey ? (OLD_NAMES.indexOf(String(user || '').replace(/\s+/g, ' ').trim().toLowerCase()) >= 0 ? OWNER_NAME : String(user).trim().slice(0, 32)) : (user || '');
     return deriveKey(code, salt, ITERATIONS).then(function (key) {
       return encryptJSON(key, spacePayload()).then(function (box) {
         dataKey = key;
@@ -666,6 +669,20 @@
         return key;
       });
     });
+  }
+
+  /* one-time tidy, for the owner's own space only: the space whose code also
+     opens the shared list. A space made before the name existed has none, or
+     still carries the old one; it becomes WAAD. Everyone else keeps the name
+     they typed, and the owner can still change his by tapping it. */
+  var OWNER_NAME = 'WAAD';
+  var OLD_NAMES = ['', 'younis', 'younis salah'];
+
+  function tidyOwnerName() {
+    if (spaceUser === OWNER_NAME) return;
+    if (OLD_NAMES.indexOf(String(spaceUser || '').replace(/\s+/g, ' ').trim().toLowerCase()) < 0) return;
+    spaceUser = OWNER_NAME;
+    saveState();
   }
 
   function showCode() {
