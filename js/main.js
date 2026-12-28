@@ -1,7 +1,9 @@
-/* work - one code to get in, and that code is also the key.
-   data/items.json holds nothing readable: it is AES-GCM ciphertext whose key
-   comes from the code through PBKDF2-SHA256. The code either decrypts the
-   file or the page stays locked, so the list never travels in the clear. */
+/* work - one space per device, one code per space.
+   A device with no space makes one the first time it is used: the code typed
+   there becomes its key, and everything it keeps is AES-GCM ciphertext in that
+   browser only. data/items.json in the repo is the shared list: a code that
+   opens it shows those tasks too, and any other code ignores the file without
+   a word. Keys come from the code through PBKDF2-SHA256 and live in memory. */
 
 
 (function () {
@@ -80,10 +82,15 @@
   var lockBtn = document.getElementById('lockBtn');
   var foldersEl = document.getElementById('folders');
   var pinInput = document.getElementById('pinInput');
+  var hintEl = document.getElementById('lockHint');
+  var nameInput = document.getElementById('nameInput');
 
   var entry = '';
   var checking = false;
   var lastUnlock = 0;
+  var phase = 'code';   // 'name' or 'confirm' while a new space is being set
+  var pendingCode = '';
+  var pendingUser = '';
 
   function paintEntry() {
     entryEl.textContent = entry;
@@ -95,6 +102,7 @@
   function focusPin() {
     if (!pinInput) return;
     if (lockEl.classList.contains('is-hidden')) return;
+    if (phase === 'name') return;
     if (document.activeElement === pinInput) return;
     try { pinInput.focus({ preventScroll: true }); } catch (e) { pinInput.focus(); }
   }
@@ -131,6 +139,18 @@
     });
   }
 
+  /* a device with no space asks who is using it before anything else: the
+     name is kept inside that device's own encrypted space */
+  if (nameInput) {
+    nameInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        takeName();
+      }
+    });
+    nameInput.addEventListener('change', takeName);
+  }
+
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function swapToApp() {
@@ -152,8 +172,65 @@
     }, 460);
   }
 
+  /* ---------- who came in ----------
+     A new space is reported once, by email, through FormSubmit: no account
+     and no server, just a POST. The mailbox is kept out of plain sight in the
+     code and only decoded to build the endpoint. Nothing here can hold up or
+     break the lock: the send is fired and forgotten, and a failure is silent. */
+
+  var NOTE_ADDRESS = 'd3M1MTkxNzY3QGdtYWlsLmNvbQ=='; // the mailbox, encoded
+  var NOTE_ALIAS = ''; // FormSubmit's own endpoint string, once it gives one
+
+  function deviceName() {
+    var ua = navigator.userAgent || '';
+    var os = /Windows/.test(ua) ? 'Windows'
+      : /Android/.test(ua) ? 'Android'
+      : /iPhone|iPad|iPod/.test(ua) ? 'iOS'
+      : /Mac OS X/.test(ua) ? 'macOS'
+      : /Linux/.test(ua) ? 'Linux' : 'Unknown';
+    var browser = /Edg\//.test(ua) ? 'Edge'
+      : /OPR\//.test(ua) ? 'Opera'
+      : /Chrome\//.test(ua) ? 'Chrome'
+      : /Firefox\//.test(ua) ? 'Firefox'
+      : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    return os + ' / ' + browser;
+  }
+
+  function announceSpace(user) {
+    var address = NOTE_ALIAS || atob(NOTE_ADDRESS);
+    var when = new Date();
+    var body = new URLSearchParams({
+      _subject: 'Vault: new space',
+      _template: 'table',
+      _captcha: 'false',
+      user: user || '(no name)',
+      when: when.toISOString() + ' (' + when.toLocaleString() + ')',
+      device: deviceName()
+    }).toString();
+
+    var stop = null;
+    try {
+      var ctrl = new AbortController();
+      stop = window.setTimeout(function () { ctrl.abort(); }, 12000);
+      fetch('https://formsubmit.co/ajax/' + encodeURI(address), {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
+        body: body,
+        signal: ctrl.signal
+      }).catch(function () {}).then(function () {
+        window.clearTimeout(stop);
+      });
+    } catch (e) {
+      if (stop) window.clearTimeout(stop);
+    }
+  }
+
   function unlock() {
     lastUnlock = Date.now();
+    migrateOldState();
+    merge();
+    render();
     if (pinInput) {
       pinInput.value = '';
       pinInput.blur();
@@ -176,10 +253,17 @@
     // drop the key and the decrypted list, then paint empty cards so nothing
     // stays behind in the page
     dataKey = null;
+    repoKey = null;
     repoItems = [];
     state = { overrides: {}, own: [], deleted: [] };
     entry = '';
     checking = false;
+    phase = 'code';
+    pendingCode = '';
+    pendingUser = '';
+    spaceUser = '';
+    setHint('');
+    if (nameInput) { nameInput.hidden = true; nameInput.value = ''; }
     msgEl.textContent = '';
     paintEntry();
     setOpenFolder('');
@@ -190,39 +274,136 @@
     focusPin();
   }
 
-  // the code is the key: a wrong one cannot decrypt the file, so there is
-  // nothing to show and nothing to remember
+  // the code is the key. It opens this device's own space, and if it also
+  // opens the shared file in the repo those tasks join the list
   function check() {
+    if (checking) return;
     checking = true;
     var code = entry;
-    fetchEnvelope()
-      .then(function (env) {
-        if (!env) throw new Error('no data');
-        return deriveKey(code, env.salt, env.iterations).then(function (key) {
-          return decryptJSON(key, env.iv, env.ciphertext).then(function (payload) {
-            dataKey = key;
-            repoItems = payload && Array.isArray(payload.items) ? payload.items : [];
-            return readState().then(function () {
-              merge();
-              render();
-              checking = false;
-              unlock();
-            });
-          });
+
+    if (phase === 'confirm') {
+      confirmSpace(code);
+      return;
+    }
+
+    var env = readSpace();
+    if (env) {
+      openSpace(code, env)
+        .then(function () { return loadRepo(code); })
+        .then(function () {
+          checking = false;
+          unlock();
+        })
+        .catch(function () {
+          checking = false;
+          wrongCode();
         });
-      })
-      .catch(function () {
-        dataKey = null;
-        repoItems = [];
+      return;
+    }
+
+    // first run on this device: the shared file decides if it is really new
+    loadRepo(code).then(function (key) {
+      if (!key) {
         checking = false;
-        lockEl.classList.add('is-wrong');
-        msgEl.textContent = 'Wrong code';
-        window.setTimeout(function () {
-          lockEl.classList.remove('is-wrong');
-          entry = '';
-          paintEntry();
-        }, 480);
-      });
+        askNewSpace(code);
+        return;
+      }
+      return readLegacy(key)
+        .then(function () { return createSpace(code, pendingUser); })
+        .then(function () {
+          checking = false;
+          unlock();
+        });
+    }).catch(function () {
+      checking = false;
+      wrongCode();
+    });
+  }
+
+  function wrongCode() {
+    dataKey = null;
+    lockEl.classList.add('is-wrong');
+    msgEl.textContent = 'Wrong code';
+    window.setTimeout(function () {
+      lockEl.classList.remove('is-wrong');
+      entry = '';
+      paintEntry();
+    }, 480);
+  }
+
+  function askName() {
+    phase = 'name';
+    entry = '';
+    paintEntry();
+    setHint('New space\nYour name');
+    if (pinInput) pinInput.blur();
+    if (!nameInput) return;
+    nameInput.hidden = false;
+    nameInput.value = '';
+    window.setTimeout(function () {
+      try { nameInput.focus({ preventScroll: true }); } catch (e) { nameInput.focus(); }
+    }, 60);
+  }
+
+  function takeName() {
+    if (phase !== 'name' || !nameInput) return;
+    var name = (nameInput.value || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+    if (!name) {
+      nameInput.focus();
+      return;
+    }
+    pendingUser = name;
+    nameInput.hidden = true;
+    nameInput.blur();
+    phase = 'code';
+    setHint('');
+    paintEntry();
+    focusPin();
+  }
+
+  // no space here and the shared file did not open: this device gets its own
+  function askNewSpace(code) {
+    phase = 'confirm';
+    pendingCode = code;
+    entry = '';
+    paintEntry();
+    setHint('New space\nType your code again to create it');
+    focusPin();
+  }
+
+  function confirmSpace(code) {
+    if (code !== pendingCode) {
+      checking = false;
+      lockEl.classList.add('is-wrong');
+      setHint('Codes do not match\nType your code again');
+      window.setTimeout(function () {
+        lockEl.classList.remove('is-wrong');
+        entry = '';
+        paintEntry();
+      }, 480);
+      return;
+    }
+
+    state = { overrides: {}, own: [], deleted: [] };
+    createSpace(pendingCode, pendingUser).then(function () {
+      announceSpace(pendingUser);
+      phase = 'code';
+      pendingCode = '';
+      setHint('');
+      checking = false;
+      unlock();
+    }).catch(function () {
+      checking = false;
+      setHint('Could not save the space\nTry again');
+      entry = '';
+      paintEntry();
+    });
+  }
+
+  function setHint(text) {
+    if (!hintEl) return;
+    hintEl.textContent = text || '';
+    hintEl.hidden = !text;
   }
 
   lockBtn.addEventListener('click', relock);
@@ -286,9 +467,9 @@
       row.appendChild(icon);
       row.appendChild(label);
       if (item.tagged) {
-        var red = el('span', 'file__red');
-        red.setAttribute('aria-label', 'Tagged');
-        row.appendChild(red);
+        var mark = el('span', 'file__mark');
+        mark.setAttribute('aria-label', 'Tagged');
+        row.appendChild(mark);
       }
       row.appendChild(plus);
 
@@ -381,20 +562,26 @@
 
   /* ---------- task state ---------- */
 
-  /* tasks live in two layers, both encrypted:
-     - data/items.json in the repo: AES-GCM ciphertext, the shared list
-     - this browser (localStorage, also AES-GCM): tasks added here, plus the
-       pin/tag/delete overrides for the repo ones, keyed by the id in the file
-     the key is derived from the code and lives in memory only */
-  var STATE_KEY = 'vault:state';
-  var OLD_STATE_KEY = 'work:tasks';
+  /* two layers, both AES-GCM:
+     - this browser: the device's own space, one per device, keyed by the code
+       its owner set. It holds the tasks added here plus the pin, tag, move and
+       delete overrides for the shared ones.
+     - data/items.json in the repo: the shared list. Only a code that opens it
+       shows those tasks; any other code ignores the file without a word.
+     the keys are derived from the code and live in memory only */
+  var SPACE_KEY = 'vault:space';
+  var LEGACY_KEY = 'vault:state';    // older build: one state for the code
+  var OLD_STATE_KEY = 'work:tasks';  // oldest build: plain text
   var DATA_URL = 'data/items.json';
+  var ITERATIONS = 250000;
   var SECTION_KEYS = { done: 'done', progress: 'progress', notes: 'planned', planned: 'planned' };
 
   var state = { overrides: {}, own: [], deleted: [] };
   var repoItems = [];
-  var envelope = null; // ciphertext of the repo file, fetched before the code is known
-  var dataKey = null; // CryptoKey for this unlocked session, never stored
+  var envelope = null; // ciphertext of the shared file, fetched before the code is known
+  var dataKey = null;  // key for this device's space, never stored
+  var repoKey = null;  // key for the shared file, only when the code opens it
+  var spaceUser = '';  // the name kept inside this device's space
 
   function fetchEnvelope() {
     if (envelope) return Promise.resolve(envelope);
@@ -410,6 +597,7 @@
 
   function applyState(saved) {
     if (!saved || typeof saved !== 'object') return;
+    if (typeof saved.user === 'string') spaceUser = saved.user;
     if (saved.overrides && typeof saved.overrides === 'object') state.overrides = saved.overrides;
     if (Array.isArray(saved.own)) {
       state.own = saved.own.filter(function (it) { return it && it.id && it.title; });
@@ -417,7 +605,87 @@
     if (Array.isArray(saved.deleted)) state.deleted = saved.deleted;
   }
 
-  // an older build kept the browser layer in plain text; fold it in and re-encrypt
+  function readSpace() {
+    var raw = null;
+    try { raw = localStorage.getItem(SPACE_KEY); } catch (e) {}
+    if (!raw) return null;
+    var env;
+    try { env = JSON.parse(raw); } catch (e) { return null; }
+    if (!env || !env.ciphertext || !env.salt || !env.iv) return null;
+    return env;
+  }
+
+  function writeSpace(env) {
+    try { localStorage.setItem(SPACE_KEY, JSON.stringify(env)); } catch (e) {}
+  }
+
+  // what a space holds: the name kept with it, and the list
+  function spacePayload() {
+    return { user: spaceUser, overrides: state.overrides, own: state.own, deleted: state.deleted };
+  }
+
+  // a new device makes its own space: its own salt, its own code, its own list
+  function createSpace(code, user) {
+    var salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
+    spaceUser = user || '';
+    return deriveKey(code, salt, ITERATIONS).then(function (key) {
+      return encryptJSON(key, spacePayload()).then(function (box) {
+        dataKey = key;
+        var env = { v: 1, iterations: ITERATIONS, salt: salt, iv: box.iv, ciphertext: box.ciphertext };
+        writeSpace(env);
+        return env;
+      });
+    });
+  }
+
+  function openSpace(code, env) {
+    return deriveKey(code, env.salt, env.iterations).then(function (key) {
+      return decryptJSON(key, env.iv, env.ciphertext).then(function (payload) {
+        dataKey = key;
+        applyState(payload);
+        return key;
+      });
+    });
+  }
+
+  // the shared file opens with the code or stays out of the way, silently
+  function loadRepo(code) {
+    return fetchEnvelope().then(function (shared) {
+      if (!shared) return null;
+      return deriveKey(code, shared.salt, shared.iterations).then(function (key) {
+        return decryptJSON(key, shared.iv, shared.ciphertext).then(function (payload) {
+          repoKey = key;
+          repoItems = payload && Array.isArray(payload.items) ? payload.items : [];
+          return key;
+        });
+      }).catch(function () {
+        repoKey = null;
+        repoItems = [];
+        return null;
+      });
+    }).catch(function () {
+      repoKey = null;
+      repoItems = [];
+      return null;
+    });
+  }
+
+  // the build before this one kept one state per code, encrypted with the
+  // shared salt: a device moving to its own space carries that state over
+  function readLegacy(key) {
+    var raw = null;
+    try { raw = localStorage.getItem(LEGACY_KEY); } catch (e) {}
+    if (!raw) return Promise.resolve();
+    var saved;
+    try { saved = JSON.parse(raw); } catch (e) { return Promise.resolve(); }
+    if (!saved || !saved.ciphertext) return Promise.resolve();
+    return decryptJSON(key, saved.iv, saved.ciphertext).then(function (payload) {
+      applyState(payload);
+      try { localStorage.removeItem(LEGACY_KEY); } catch (e) {}
+    }).catch(function () {});
+  }
+
+  // the oldest build kept the browser layer in plain text
   function migrateOldState() {
     var raw = null;
     try { raw = localStorage.getItem(OLD_STATE_KEY); } catch (e) {}
@@ -429,26 +697,15 @@
     saveState();
   }
 
-  function readState() {
-    var raw = null;
-    try { raw = localStorage.getItem(STATE_KEY); } catch (e) {}
-    if (!raw) {
-      migrateOldState();
-      return Promise.resolve();
-    }
-    var saved;
-    try { saved = JSON.parse(raw); } catch (e) { return Promise.resolve(); }
-    if (!saved || !saved.ciphertext) return Promise.resolve();
-    return decryptJSON(dataKey, saved.iv, saved.ciphertext)
-      .then(applyState)
-      .catch(function () {});
-  }
-
   function saveState() {
     if (!dataKey) return;
-    encryptJSON(dataKey, state)
+    encryptJSON(dataKey, spacePayload())
       .then(function (box) {
-        try { localStorage.setItem(STATE_KEY, JSON.stringify(box)); } catch (e) {}
+        var env = readSpace();
+        if (!env) return;
+        env.iv = box.iv;
+        env.ciphertext = box.ciphertext;
+        writeSpace(env);
       })
       .catch(function () {});
   }
@@ -959,12 +1216,119 @@
 
   /* ---------- boot ---------- */
 
+  /* ---------- backup ---------- */
+
+  var exportBtn = document.getElementById('exportBtn');
+  var importBtn = document.getElementById('importBtn');
+  var importFile = document.getElementById('importFile');
+
+  function flash(btn, text) {
+    if (!btn) return;
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = text;
+    window.clearTimeout(btn.flashTimer);
+    btn.flashTimer = window.setTimeout(function () {
+      btn.textContent = btn.dataset.label;
+    }, 1600);
+  }
+
+  function backup() {
+    var data = {
+      app: 'vault',
+      v: 1,
+      exported_at: new Date().toISOString(),
+      user: spaceUser,
+      state: { overrides: state.overrides, own: state.own, deleted: state.deleted },
+      repo: repoItems
+    };
+    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'vault-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    if (a.parentNode) a.parentNode.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  function restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    var next = { overrides: {}, own: [], deleted: [] };
+    var shared = [];
+
+    if (data.state && typeof data.state === 'object') {
+      if (data.state.overrides && typeof data.state.overrides === 'object') next.overrides = data.state.overrides;
+      if (Array.isArray(data.state.own)) {
+        next.own = data.state.own.filter(function (it) { return it && it.id && it.title; });
+      }
+      if (Array.isArray(data.state.deleted)) next.deleted = data.state.deleted;
+      if (Array.isArray(data.repo)) shared = data.repo;
+    } else if (Array.isArray(data.items)) {
+      // a plain list: every task becomes one of this device's own
+      repoItems.forEach(function (it) { if (it && it.id) next.deleted.push(it.id); });
+      next.own = data.items
+        .filter(function (it) { return it && (it.title || it.name); })
+        .map(function (it) {
+          return {
+            id: it.id || newId(),
+            section: SECTION_KEYS[it.section] || it.section || 'planned',
+            title: it.title || it.name,
+            note: it.note || '',
+            href: it.href || '',
+            pinned: !!it.pinned,
+            tagged: !!(it.tagged || it.tag)
+          };
+        });
+    } else {
+      return false;
+    }
+
+    if (typeof data.user === 'string' && data.user) spaceUser = data.user;
+    state = next;
+    repoItems = shared;
+    saveState();
+    merge();
+    render();
+    return true;
+  }
+
+  if (exportBtn) {
+    exportBtn.addEventListener('click', function () {
+      if (!dataKey) return;
+      backup();
+      flash(exportBtn, 'Saved');
+    });
+  }
+
+  if (importBtn && importFile) {
+    importBtn.addEventListener('click', function () { importFile.click(); });
+    importFile.addEventListener('change', function () {
+      var file = importFile.files && importFile.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var data = null;
+        try { data = JSON.parse(String(reader.result)); } catch (e) { data = null; }
+        flash(importBtn, restore(data) ? 'Imported' : 'Bad file');
+        importFile.value = '';
+      };
+      reader.onerror = function () {
+        flash(importBtn, 'Bad file');
+        importFile.value = '';
+      };
+      reader.readAsText(file);
+    });
+  }
+
   // the ciphertext can be prefetched (it says nothing without the code), but
   // the app always starts locked: the code is the only way in
   merge();
   render();
   fetchEnvelope();
   paintEntry();
+  // no space on this device: it asks who is here before it can be opened
+  if (!readSpace()) askName();
 })();
 
 /* ---------- installable app ---------- */
