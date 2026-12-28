@@ -13,12 +13,15 @@
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
 <title>Vault</title>
-<link rel="stylesheet" href="css/style.css?v=14">
+<link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
 
 <div class="lock" id="lock">
   <div class="lock__entry" id="entry" aria-hidden="true"></div>
+  <p class="lock__hint" id="lockHint" hidden></p>
+  <input class="lock__name" id="nameInput" type="text" autocomplete="off" autocapitalize="none"
+         spellcheck="false" enterkeyhint="next" aria-label="Username" placeholder="Username" hidden>
   <p class="lock__msg" id="lockMsg" role="status" aria-live="polite"></p>
   <input class="lock__field" id="pinInput" type="tel" inputmode="numeric" pattern="[0-9]*"
          autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
@@ -27,6 +30,11 @@
 
 <main class="app" id="app" hidden>
   <header class="bar">
+    <div class="bar__tools">
+      <button class="bar__tool" id="exportBtn" type="button">Export</button>
+      <button class="bar__tool" id="importBtn" type="button">Import</button>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
     <button class="bar__lock" id="lockBtn" type="button" aria-label="Lock the page"></button>
   </header>
   <div class="stage">
@@ -35,6 +43,6 @@
   <button class="install" id="installBtn" type="button" hidden>Install app</button>
 </main>
 
-<script src="js/main.js?v=16"></script>
+<script src="js/main.js?v=18"></script>
 </body>
 </html>
