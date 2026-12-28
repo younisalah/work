@@ -265,6 +265,7 @@
       var li = el('li');
       var card = el('article', 'file');
       card.dataset.idx = String(i);
+      card.dataset.id = item.id;
       if (item.pinned) card.classList.add('is-pinned');
       if (item.tagged) card.classList.add('is-tagged');
 
@@ -462,10 +463,12 @@
 
       repoItems.forEach(function (raw) {
         if (!raw || !raw.id) return;
-        var key = SECTION_KEYS[raw.section] || raw.section;
-        if (key !== group.key) return;
         if (state.deleted.indexOf(raw.id) >= 0) return;
         var ov = state.overrides[raw.id] || {};
+        // a move is kept the same way as pin and tag: an override on the repo task
+        var section = ov.section || raw.section;
+        var key = SECTION_KEYS[section] || section;
+        if (key !== group.key) return;
         items.push({
           id: raw.id,
           src: 'repo',
@@ -539,6 +542,93 @@
     render();
   }
 
+  /* ---------- move a task to another section ---------- */
+
+  function sectionByKey(key) {
+    for (var i = 0; i < GROUPS.length; i++) {
+      if (GROUPS[i].key === key) return GROUPS[i];
+    }
+    return null;
+  }
+
+  function findCard(sectionKey, id) {
+    var cards = foldersEl.querySelectorAll('.folder[data-key="' + sectionKey + '"] .file');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].dataset.id === id) return cards[i];
+    }
+    return null;
+  }
+
+  function applyMove(item, destKey) {
+    if (item.src === 'repo') {
+      var ov = state.overrides[item.id] || (state.overrides[item.id] = {});
+      ov.section = destKey;
+    } else {
+      state.own.forEach(function (own) {
+        if (own.id === item.id) own.section = destKey;
+      });
+    }
+    saveState();
+    merge();
+    render();
+  }
+
+  // the light bar from the unlock, held inside the card's own box
+  function cardSweep(card) {
+    var rect = card.getBoundingClientRect();
+    var frame = el('div', 'cardwipe');
+    frame.style.left = rect.left + 'px';
+    frame.style.top = rect.top + 'px';
+    frame.style.width = rect.width + 'px';
+    frame.style.height = rect.height + 'px';
+    frame.style.borderRadius = window.getComputedStyle(card).borderRadius;
+    frame.appendChild(el('div', 'cardwipe__bar'));
+    document.body.appendChild(frame);
+    return frame;
+  }
+
+  function startMove(item, group, destKey) {
+    if (reduceMotion) {
+      applyMove(item, destKey);
+      return;
+    }
+
+    var card = findCard(group.key, item.id);
+    if (!card) {
+      applyMove(item, destKey);
+      return;
+    }
+
+    var frame = cardSweep(card);
+    card.classList.add('is-wiping-out');
+
+    var done = false;
+    function go() {
+      if (done) return;
+      done = true;
+      if (frame.parentNode) frame.parentNode.removeChild(frame);
+      // the card stays clipped while its slot closes, so it never flashes back
+      collapseSlot(card, function () { applyMove(item, destKey); });
+    }
+
+    frame.addEventListener('animationend', go, { once: true });
+    window.setTimeout(go, 460);
+  }
+
+  // close the gap the card leaves, so the rest of the list slides instead of jumping
+  function collapseSlot(card, next) {
+    var li = card.parentNode;
+    if (!li) { next(); return; }
+    var height = li.getBoundingClientRect().height;
+    li.style.overflow = 'hidden';
+    li.style.maxHeight = height + 'px';
+    void li.offsetHeight;
+    li.style.transition = 'max-height .26s cubic-bezier(.22,.75,.2,1), opacity .26s ease';
+    li.style.maxHeight = '0px';
+    li.style.opacity = '0';
+    window.setTimeout(next, 280);
+  }
+
   function render() {
     var openKey = foldersEl.dataset.open || '';
     foldersEl.innerHTML = '';
@@ -567,17 +657,29 @@
   [
     { action: 'delete', label: 'Delete' },
     { action: 'pin', label: 'Pin' },
-    { action: 'tag', label: 'Tag' }
+    { action: 'tag', label: 'Tag' },
+    { action: 'move', label: 'Move' }
   ].forEach(function (entry) {
     var b = el('button', 'menu__item');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
     b.dataset.action = entry.action;
     b.textContent = entry.label;
+    if (entry.action === 'move') {
+      b.setAttribute('aria-haspopup', 'true');
+      b.setAttribute('aria-expanded', 'false');
+    }
     menu.appendChild(b);
   });
 
   document.body.appendChild(menu);
+
+  // Move opens a second panel with the sections the task is not in
+  var submenu = el('div', 'menu menu--sub');
+  submenu.id = 'submenu';
+  submenu.setAttribute('role', 'menu');
+  submenu.hidden = true;
+  document.body.appendChild(submenu);
 
   var picked = null;
 
@@ -590,10 +692,72 @@
     return null;
   }
 
+  function closeSubmenu() {
+    if (submenu.hidden) return;
+    submenu.hidden = true;
+    var open = menu.querySelector('.menu__item[aria-expanded="true"]');
+    if (open) open.setAttribute('aria-expanded', 'false');
+  }
+
   function closeMenu() {
+    closeSubmenu();
     if (menu.hidden) return;
     menu.hidden = true;
     picked = null;
+  }
+
+  function openSubmenu(anchor, currentKey) {
+    submenu.innerHTML = '';
+
+    var label = el('p', 'menu__label');
+    label.textContent = 'Move to';
+    submenu.appendChild(label);
+
+    GROUPS.forEach(function (group) {
+      if (group.key === currentKey) return;
+      var b = el('button', 'menu__item');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.dataset.section = group.key;
+      b.textContent = group.name;
+      submenu.appendChild(b);
+    });
+
+    submenu.style.left = '0px';
+    submenu.style.top = '0px';
+    submenu.style.width = '';
+    submenu.hidden = false;
+
+    var menuBox = menu.getBoundingClientRect();
+    var itemBox = anchor.getBoundingClientRect();
+    var gap = 8;
+    var narrow = window.innerWidth < 640;
+    // on a phone the picker opens under the item, as wide as the menu
+    if (narrow) submenu.style.width = menuBox.width + 'px';
+
+    var box = submenu.getBoundingClientRect();
+    var left;
+    var top;
+
+    if (narrow) {
+      left = menuBox.left;
+      top = itemBox.bottom + 4;
+      if (top + box.height > window.innerHeight - 8) {
+        top = Math.max(8, itemBox.top - box.height - 4);
+      }
+    } else {
+      left = menuBox.right + gap;
+      if (left + box.width > window.innerWidth - 8) left = menuBox.left - box.width - gap;
+      if (left < 8) left = Math.max(8, window.innerWidth - box.width - 8);
+      top = itemBox.top;
+      if (top + box.height > window.innerHeight - 8) {
+        top = Math.max(8, window.innerHeight - box.height - 8);
+      }
+    }
+
+    submenu.style.left = Math.round(left) + 'px';
+    submenu.style.top = Math.round(top) + 'px';
+    anchor.setAttribute('aria-expanded', 'true');
   }
 
   function openMenu(x, y, group, item) {
@@ -615,6 +779,16 @@
     var item = picked.item;
     var action = btn.dataset.action;
 
+    // Move keeps the menu open and lists the other sections beside it
+    if (action === 'move') {
+      if (btn.getAttribute('aria-expanded') === 'true') {
+        closeSubmenu();
+      } else {
+        openSubmenu(btn, group.key);
+      }
+      return;
+    }
+
     closeMenu();
 
     if (action === 'delete') {
@@ -624,6 +798,17 @@
     } else if (action === 'tag') {
       setFlag(item, 'tagged', !item.tagged);
     }
+  });
+
+  submenu.addEventListener('click', function (e) {
+    var btn = e.target.closest('.menu__item');
+    if (!btn || !picked) return;
+    var dest = btn.dataset.section;
+    var group = picked.group;
+    var item = picked.item;
+    closeMenu();
+    if (!dest || dest === group.key || !sectionByKey(dest)) return;
+    startMove(item, group, dest);
   });
 
   foldersEl.addEventListener('contextmenu', function (e) {
@@ -677,7 +862,9 @@
   foldersEl.addEventListener('touchcancel', endPress);
 
   document.addEventListener('pointerdown', function (e) {
-    if (!menu.hidden && !menu.contains(e.target)) closeMenu();
+    if (menu.hidden) return;
+    if (menu.contains(e.target) || submenu.contains(e.target)) return;
+    closeMenu();
   }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeMenu();
