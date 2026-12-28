@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
 <title>Vault</title>
-<link rel="stylesheet" href="css/style.css?v=16">
+<link rel="stylesheet" href="css/style.css?v=17">
 </head>
 <body>
 
@@ -30,12 +30,14 @@
 
 <main class="app" id="app" hidden>
   <header class="bar">
+    <span class="bar__user" id="userName"></span>
     <div class="bar__tools">
+      <button class="bar__tool" id="lockBtn" type="button">Lock</button>
+      <button class="bar__tool" id="switchBtn" type="button">Switch</button>
       <button class="bar__tool" id="exportBtn" type="button">Export</button>
       <button class="bar__tool" id="importBtn" type="button">Import</button>
       <input id="importFile" type="file" accept="application/json,.json" hidden>
     </div>
-    <button class="bar__lock" id="lockBtn" type="button" aria-label="Lock the page"></button>
   </header>
   <div class="stage">
     <div class="folders" id="folders"></div>
@@ -43,6 +45,6 @@
   <button class="install" id="installBtn" type="button" hidden>Install app</button>
 </main>
 
-<script src="js/main.js?v=18"></script>
+<script src="js/main.js?v=19"></script>
 </body>
 </html>
