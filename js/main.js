@@ -198,34 +198,101 @@
     return os + ' / ' + browser;
   }
 
-  function announceSpace(user) {
-    var address = NOTE_ALIAS || atob(NOTE_ADDRESS);
-    var when = new Date();
-    var body = new URLSearchParams({
-      _subject: 'Vault: new space',
-      _template: 'table',
-      _captcha: 'false',
-      user: user || '(no name)',
-      when: when.toISOString() + ' (' + when.toLocaleString() + ')',
-      device: deviceName()
-    }).toString();
+  /* a notice that could not go out is kept and tried again on the next open,
+     so an outage at the service never loses it */
+  var OUTBOX_KEY = 'vault:outbox';
 
+  function readOutbox() {
+    try {
+      var raw = localStorage.getItem(OUTBOX_KEY);
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeOutbox(list) {
+    try {
+      if (list && list.length) localStorage.setItem(OUTBOX_KEY, JSON.stringify(list.slice(-10)));
+      else localStorage.removeItem(OUTBOX_KEY);
+    } catch (e) {}
+  }
+
+  function queueNote(note) {
+    var list = readOutbox();
+    list.push(note);
+    writeOutbox(list);
+  }
+
+  function sendNote(note) {
+    var address = NOTE_ALIAS || atob(NOTE_ADDRESS);
+    var body = new URLSearchParams(note).toString();
+    var ctrl = null;
     var stop = null;
     try {
-      var ctrl = new AbortController();
-      stop = window.setTimeout(function () { ctrl.abort(); }, 12000);
-      fetch('https://formsubmit.co/ajax/' + encodeURI(address), {
+      ctrl = new AbortController();
+      stop = window.setTimeout(function () { ctrl.abort(); }, 15000);
+      return fetch('https://formsubmit.co/ajax/' + encodeURI(address), {
         method: 'POST',
         mode: 'cors',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
         body: body,
         signal: ctrl.signal
-      }).catch(function () {}).then(function () {
-        window.clearTimeout(stop);
+      }).then(function (res) {
+        if (stop) window.clearTimeout(stop);
+        if (!res || !res.ok) return false;
+        return res.text().then(function (text) {
+          return text.indexOf('"success":"true"') >= 0 || text.indexOf('"success": "true"') >= 0;
+        }).catch(function () { return true; });
+      }).catch(function () {
+        if (stop) window.clearTimeout(stop);
+        return false;
       });
     } catch (e) {
       if (stop) window.clearTimeout(stop);
+      return Promise.resolve(false);
     }
+  }
+
+  function flushOutbox() {
+    var list = readOutbox();
+    if (!list.length) return;
+    writeOutbox([]);
+    var i = 0;
+    (function step() {
+      if (i >= list.length) return;
+      var note = list[i++];
+      sendNote(note).then(function (ok) {
+        if (!ok) queueNote(note);
+        step();
+      });
+    })();
+  }
+
+  function announceSpace(user) {
+    var who = (user || '').trim() || '(no name)';
+    var when = new Date();
+    var stamp;
+    try {
+      stamp = when.toLocaleString('en-GB', {
+        timeZone: 'Africa/Cairo',
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }) + ' (Cairo)';
+    } catch (e) {
+      stamp = when.toString();
+    }
+    var note = {
+      _subject: 'Vault: ' + who + ' opened a space',
+      _template: 'table',
+      _captcha: 'false',
+      Name: who,
+      Time: stamp,
+      Device: deviceName(),
+      message: who + ' opened a Vault space on ' + stamp
+    };
+    sendNote(note).then(function (ok) { if (!ok) queueNote(note); });
   }
 
   function unlock() {
@@ -1425,6 +1492,7 @@
   render();
   fetchEnvelope();
   paintEntry();
+  window.setTimeout(flushOutbox, 1500);
   // a device that already has a space asks only for its code; a device without
   // one asks who is here first
   if (readSpace()) {
