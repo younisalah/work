@@ -1,5 +1,5 @@
 /* work - offline shell */
-var CACHE = "work-v10";
+var CACHE = "work-v11";
 var CORE = [
   "./",
   "./index.html",
