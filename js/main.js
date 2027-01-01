@@ -791,9 +791,9 @@
     });
   }
 
-  /* the old shared file is only ever read to hand its tasks once to the
-     owner's own space. It is never shown as a list: every space shows what it
-     holds itself, so nobody else can open a list that is not theirs. */
+  /* the shared file is read on every open: its tasks join the owner's own
+     space once each, and it is never shown as a list. Every space shows what
+     it holds itself, so nobody else can open a list that is not theirs. */
   function loadRepo(code) {
     return fetchEnvelope().then(function (shared) {
       if (!shared) return null;
@@ -812,17 +812,28 @@
     });
   }
 
-  // the owner's space takes the old list once, and keeps it from then on
+  // the space whose code opens the shared file takes its list every time it
+  // opens: only the tasks this device does not hold yet are added, and one
+  // deleted here stays gone, because its id is kept in state.deleted
   function importShared(shared) {
     if (!shared || !shared.items || !shared.items.length) return;
-    if (state.imported) return;
-    if (String(spaceUser || '').toUpperCase() !== OWNER_NAME) return;
     var have = {};
-    state.own.forEach(function (it) { if (it && it.id) have[it.id] = 1; });
+    state.own.forEach(function (it) { if (it && it.id) have[it.id] = it; });
+    var changed = false;
     shared.items.forEach(function (raw) {
-      if (!raw || !raw.id || have[raw.id]) return;
+      if (!raw || !raw.id) return;
+      if (have[raw.id]) {
+        // a task this device already holds: only remember where it came from
+        if (!have[raw.id].shared) {
+          have[raw.id].shared = true;
+          changed = true;
+        }
+        return;
+      }
+      if (state.deleted.indexOf(raw.id) >= 0) return;
       state.own.push({
         id: raw.id,
+        shared: true,
         section: SECTION_KEYS[raw.section] || raw.section || 'planned',
         title: raw.title || raw.name || '',
         note: raw.note || '',
@@ -830,7 +841,9 @@
         pinned: !!raw.pinned,
         tagged: !!(raw.tag || raw.tagged)
       });
+      changed = true;
     });
+    if (!changed && state.imported) return;
     state.imported = true;
     saveState();
   }
@@ -943,6 +956,12 @@
     if (item.src === 'repo') {
       if (state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
     } else {
+      // a task that came from the shared list is remembered as deleted here,
+      // so the next open does not hand it back
+      var fromShared = state.own.some(function (own) {
+        return own.id === item.id && own.shared;
+      });
+      if (fromShared && state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
       state.own = state.own.filter(function (own) { return own.id !== item.id; });
     }
     saveState();
