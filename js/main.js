@@ -300,7 +300,9 @@
     migrateOldState();
     renderUser();
     merge();
+    purgeBin();
     render();
+    renderBinCount();
     if (pinInput) {
       pinInput.value = '';
       pinInput.blur();
@@ -325,7 +327,7 @@
     dataKey = null;
     repoKey = null;
     repoItems = [];
-    state = { overrides: {}, own: [], deleted: [] };
+    state = { overrides: {}, own: [], deleted: [], bin: [] };
     entry = '';
     checking = false;
     phase = 'code';
@@ -629,7 +631,7 @@
   var ITERATIONS = 250000;
   var SECTION_KEYS = { done: 'done', progress: 'progress', notes: 'planned', planned: 'planned' };
 
-  var state = { overrides: {}, own: [], deleted: [] };
+  var state = { overrides: {}, own: [], deleted: [], bin: [] };
   var repoItems = [];
   var envelope = null; // ciphertext of the shared file, fetched before the code is known
   var dataKey = null;  // key for this device's space, never stored
@@ -656,6 +658,9 @@
       state.own = saved.own.filter(function (it) { return it && it.id && it.title; });
     }
     if (Array.isArray(saved.deleted)) state.deleted = saved.deleted;
+    if (Array.isArray(saved.bin)) {
+      state.bin = saved.bin.filter(function (it) { return it && it.id && it.title; });
+    }
     if (saved.imported) state.imported = true;
   }
 
@@ -695,7 +700,7 @@
 
   // what a space holds: the name kept with it, and the list
   function spacePayload() {
-    return { user: spaceUser, imported: !!state.imported, overrides: state.overrides, own: state.own, deleted: state.deleted };
+    return { user: spaceUser, imported: !!state.imported, overrides: state.overrides, own: state.own, deleted: state.deleted, bin: state.bin };
   }
 
   // a new device makes its own space: its own salt, its own code, its own list
@@ -952,21 +957,118 @@
     render();
   }
 
-  function removeItem(item) {
+  /* ---------- the bin ----------
+     a deleted task is never gone on the spot: it moves to the bin with the day
+     it left, and only 60 days there make it disappear for good. It is kept
+     inside this device's own encrypted space, like everything else here, and a
+     binned task that came from the shared list stays in state.deleted, so the
+     next open does not hand it back. */
+
+  var BIN_DAYS = 60;
+
+  function daysLeft(entry) {
+    var t = Date.parse(entry.deleted_at || '');
+    if (isNaN(t)) return BIN_DAYS;
+    var left = Math.ceil((t + BIN_DAYS * 86400000 - Date.now()) / 86400000);
+    return Math.max(0, Math.min(BIN_DAYS, left));
+  }
+
+  function removeItem(item, sectionKey) {
+    var shared = item.src === 'repo' || state.own.some(function (own) {
+      return own.id === item.id && own.shared;
+    });
+
+    var entry = {
+      id: item.id,
+      src: item.src === 'repo' ? 'repo' : 'own',
+      shared: !!shared,
+      section: SECTION_KEYS[sectionKey] || sectionKey || 'planned',
+      title: item.name || '',
+      note: item.note || '',
+      href: item.href || '',
+      pinned: !!item.pinned,
+      tagged: !!item.tagged,
+      deleted_at: new Date().toISOString()
+    };
+
+    state.bin = state.bin.filter(function (it) { return it.id !== entry.id; });
+    state.bin.push(entry);
+
     if (item.src === 'repo') {
       if (state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
     } else {
       // a task that came from the shared list is remembered as deleted here,
       // so the next open does not hand it back
-      var fromShared = state.own.some(function (own) {
-        return own.id === item.id && own.shared;
-      });
-      if (fromShared && state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
+      if (entry.shared && state.deleted.indexOf(item.id) < 0) state.deleted.push(item.id);
       state.own = state.own.filter(function (own) { return own.id !== item.id; });
     }
     saveState();
     merge();
     render();
+    renderBinCount();
+  }
+
+  // 60 days old: out of the bin for good. A shared id stays in state.deleted
+  // for ever, so the sync can never bring it back either.
+  function purgeBin() {
+    var now = Date.now();
+    var kept = state.bin.filter(function (entry) {
+      var t = Date.parse(entry.deleted_at || '');
+      if (isNaN(t)) return true; // an entry with no date is only dropped by hand
+      return t + BIN_DAYS * 86400000 > now;
+    });
+    if (kept.length === state.bin.length) return;
+    state.bin = kept;
+    saveState();
+    renderBinCount();
+  }
+
+  function restoreFromBin(entry) {
+    state.bin = state.bin.filter(function (it) { return it.id !== entry.id; });
+
+    var at = state.deleted.indexOf(entry.id);
+    if (at >= 0) state.deleted.splice(at, 1);
+
+    var here = state.own.some(function (own) { return own.id === entry.id; });
+    var inRepo = repoItems.some(function (raw) { return raw && raw.id === entry.id; });
+    if (!here && (entry.src !== 'repo' || !inRepo)) {
+      state.own.push({
+        id: entry.id,
+        shared: !!entry.shared,
+        section: entry.section || 'planned',
+        title: entry.title || '',
+        note: entry.note || '',
+        href: entry.href || '',
+        pinned: !!entry.pinned,
+        tagged: !!entry.tagged
+      });
+    }
+
+    // open the section it went back to, so the card is in front of him again
+    if (entry.section) foldersEl.dataset.open = entry.section;
+
+    saveState();
+    merge();
+    render();
+    renderBinCount();
+  }
+
+  function dropFromBin(entry) {
+    state.bin = state.bin.filter(function (it) { return it.id !== entry.id; });
+    if (entry.shared && state.deleted.indexOf(entry.id) < 0) state.deleted.push(entry.id);
+    saveState();
+    renderBinCount();
+  }
+
+  function emptyBin() {
+    state.bin.forEach(function (entry) {
+      if (entry.shared && state.deleted.indexOf(entry.id) < 0) state.deleted.push(entry.id);
+    });
+    state.bin = [];
+    saveState();
+    merge();
+    render();
+    renderBinCount();
   }
 
   function addItem(group, title, note) {
@@ -1233,7 +1335,7 @@
     closeMenu();
 
     if (action === 'delete') {
-      removeItem(item);
+      removeItem(item, group.key);
     } else if (action === 'pin') {
       setFlag(item, 'pinned', true);
     } else if (action === 'tag') {
@@ -1400,7 +1502,205 @@
 
   /* ---------- boot ---------- */
 
+  /* ---------- the bin panel ---------- */
+
+  var binBtn = document.getElementById('binBtn');
+  var binCountEl = document.getElementById('binCount');
+
+  var binPanel = el('div', 'binpanel');
+  binPanel.id = 'binPanel';
+  binPanel.setAttribute('role', 'dialog');
+  binPanel.setAttribute('aria-modal', 'true');
+  binPanel.setAttribute('aria-label', 'Bin');
+  binPanel.hidden = true;
+
+  var binBox = el('div', 'binpanel__box');
+
+  var binHead = el('div', 'binpanel__head');
+  var binTitle = el('h2', 'binpanel__title');
+  binTitle.textContent = 'Bin';
+  var binNote = el('p', 'binpanel__note');
+  binNote.textContent = 'Deleted tasks wait here ' + BIN_DAYS + ' days';
+  var binClose = el('button', 'binpanel__close');
+  binClose.type = 'button';
+  binClose.textContent = 'Close';
+  binHead.appendChild(binTitle);
+  binHead.appendChild(binNote);
+  binHead.appendChild(binClose);
+
+  var binList = el('ul', 'binpanel__list');
+
+  var binEmptyText = el('p', 'binpanel__nothing');
+  binEmptyText.textContent = 'The bin is empty';
+
+  var binFoot = el('div', 'binpanel__foot');
+  var binEmptyBtn = el('button', 'binpanel__empty');
+  binEmptyBtn.type = 'button';
+  binEmptyBtn.textContent = 'Empty bin';
+  binFoot.appendChild(binEmptyBtn);
+
+  binBox.appendChild(binHead);
+  binBox.appendChild(binList);
+  binBox.appendChild(binEmptyText);
+  binBox.appendChild(binFoot);
+  binPanel.appendChild(binBox);
+  document.body.appendChild(binPanel);
+
+  function binDate(iso) {
+    var t = Date.parse(iso || '');
+    if (isNaN(t)) return '';
+    var when = new Date(t);
+    try {
+      return when.toLocaleDateString('en-GB', {
+        timeZone: 'Africa/Cairo',
+        day: '2-digit',
+        month: 'short'
+      });
+    } catch (e) {
+      return when.toLocaleDateString();
+    }
+  }
+
+  function renderBinCount() {
+    if (!binCountEl) return;
+    var n = state.bin.length;
+    binCountEl.textContent = n ? String(n) : '';
+    binCountEl.hidden = !n;
+  }
+
+  function entryById(id) {
+    for (var i = 0; i < state.bin.length; i++) {
+      if (state.bin[i].id === id) return state.bin[i];
+    }
+    return null;
+  }
+
+  function renderBin() {
+    binList.innerHTML = '';
+
+    if (!state.bin.length) {
+      binEmptyText.hidden = false;
+      binFoot.hidden = true;
+      return;
+    }
+    binEmptyText.hidden = true;
+    binFoot.hidden = false;
+
+    state.bin.slice().sort(function (a, b) {
+      return (Date.parse(b.deleted_at || 0) || 0) - (Date.parse(a.deleted_at || 0) || 0);
+    }).forEach(function (entry) {
+      var li = el('li', 'binitem');
+
+      var text = el('div', 'binitem__text');
+      var name = el('span', 'binitem__name');
+      name.textContent = entry.title || '(untitled)';
+      var meta = el('span', 'binitem__meta');
+      var left = daysLeft(entry);
+      var day = binDate(entry.deleted_at);
+      meta.textContent = (day ? 'Deleted ' + day + ' \u00b7 ' : '') +
+        left + (left === 1 ? ' day left' : ' days left');
+      text.appendChild(name);
+      text.appendChild(meta);
+
+      var actions = el('div', 'binitem__actions');
+
+      var back = el('button', 'binitem__btn binitem__btn--restore');
+      back.type = 'button';
+      back.dataset.action = 'restore';
+      back.dataset.id = entry.id;
+      back.textContent = 'Restore';
+
+      var gone = el('button', 'binitem__btn');
+      gone.type = 'button';
+      gone.dataset.action = 'drop';
+      gone.dataset.id = entry.id;
+      gone.textContent = 'Delete';
+
+      actions.appendChild(back);
+      actions.appendChild(gone);
+      li.appendChild(text);
+      li.appendChild(actions);
+      binList.appendChild(li);
+    });
+  }
+
+  function openBin() {
+    if (!dataKey) return;
+    purgeBin();
+    renderBin();
+    binPanel.hidden = false;
+    if (binBtn) binBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeBin() {
+    if (binPanel.hidden) return;
+    binPanel.hidden = true;
+    if (binBtn) binBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  if (binBtn) {
+    binBtn.setAttribute('aria-expanded', 'false');
+    binBtn.addEventListener('click', function () {
+      if (binPanel.hidden) openBin();
+      else closeBin();
+    });
+  }
+  binClose.addEventListener('click', closeBin);
+  binPanel.addEventListener('click', function (e) {
+    if (e.target === binPanel) closeBin();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeBin();
+  });
+
+  binList.addEventListener('click', function (e) {
+    var btn = e.target.closest('.binitem__btn');
+    if (!btn) return;
+    var entry = entryById(btn.dataset.id);
+    if (!entry) return;
+
+    if (btn.dataset.action === 'restore') {
+      restoreFromBin(entry);
+      renderBin();
+      return;
+    }
+
+    // out of the bin for good: two taps, like Switch, because it cannot be undone
+    if (btn.dataset.armed !== 'yes') {
+      btn.dataset.armed = 'yes';
+      btn.textContent = 'Sure?';
+      window.setTimeout(function () {
+        if (btn.dataset.armed !== 'yes') return;
+        btn.dataset.armed = '';
+        btn.textContent = 'Delete';
+      }, 3200);
+      return;
+    }
+    btn.dataset.armed = '';
+    dropFromBin(entry);
+    renderBin();
+  });
+
+  var emptyArmed = 0;
+  binEmptyBtn.addEventListener('click', function () {
+    if (!state.bin.length) return;
+    if (Date.now() - emptyArmed > 3000) {
+      emptyArmed = Date.now();
+      binEmptyBtn.textContent = 'Sure?';
+      window.setTimeout(function () {
+        if (Date.now() - emptyArmed < 3000) return;
+        binEmptyBtn.textContent = 'Empty bin';
+      }, 3200);
+      return;
+    }
+    emptyArmed = 0;
+    binEmptyBtn.textContent = 'Empty bin';
+    emptyBin();
+    renderBin();
+  });
+
   /* ---------- backup ---------- */
+
 
   var exportBtn = document.getElementById('exportBtn');
   var importBtn = document.getElementById('importBtn');
@@ -1422,7 +1722,7 @@
       v: 1,
       exported_at: new Date().toISOString(),
       user: spaceUser,
-      state: { overrides: state.overrides, own: state.own, deleted: state.deleted },
+      state: { overrides: state.overrides, own: state.own, deleted: state.deleted, bin: state.bin },
       repo: repoItems
     };
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1438,7 +1738,7 @@
 
   function restore(data) {
     if (!data || typeof data !== 'object') return false;
-    var next = { overrides: {}, own: [], deleted: [] };
+    var next = { overrides: {}, own: [], deleted: [], bin: [] };
     var shared = [];
 
     if (data.state && typeof data.state === 'object') {
@@ -1447,6 +1747,9 @@
         next.own = data.state.own.filter(function (it) { return it && it.id && it.title; });
       }
       if (Array.isArray(data.state.deleted)) next.deleted = data.state.deleted;
+      if (Array.isArray(data.state.bin)) {
+        next.bin = data.state.bin.filter(function (it) { return it && it.id && it.title; });
+      }
       if (Array.isArray(data.repo)) shared = data.repo;
     } else if (Array.isArray(data.items)) {
       // a plain list: every task becomes one of this device's own
@@ -1509,6 +1812,7 @@
   // the app always starts locked: the code is the only way in
   merge();
   render();
+  renderBinCount();
   fetchEnvelope();
   paintEntry();
   window.setTimeout(flushOutbox, 1500);
