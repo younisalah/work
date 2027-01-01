@@ -324,6 +324,7 @@
   function relock() {
     // drop the key and the decrypted list, then paint empty cards so nothing
     // stays behind in the page
+    closeBin();
     dataKey = null;
     repoKey = null;
     repoItems = [];
@@ -1635,6 +1636,9 @@
   function closeBin() {
     if (binPanel.hidden) return;
     binPanel.hidden = true;
+    // the titles do not stay in the page once the panel is shut: a locked
+    // screen must not keep them behind it
+    binList.innerHTML = '';
     if (binBtn) binBtn.setAttribute('aria-expanded', 'false');
   }
 
